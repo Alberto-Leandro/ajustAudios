@@ -14,6 +14,212 @@ document.getElementById("invertBtn").addEventListener("click", function () {
 document.addEventListener("DOMContentLoaded", async () => {
   const lista = document.getElementById("lista");
 
+  // Keep top-controls visually fixed regardless of browser zoom (ctrl+scroll)
+  (function keepTopBarFixed() {
+    const topBar = document.querySelector(".top-controls");
+    const mainContainer = document.querySelector(".container");
+    if (!topBar || !mainContainer) return;
+    const TOP_HEIGHT_PX = 64; // matches CSS .top-controls height
+    const ORIGINAL_CONTAINER_MARGIN = 110; // original margin-top in CSS
+    let lastDpr = window.devicePixelRatio || 1;
+
+    function updateTopBarScale() {
+      const dpr = window.devicePixelRatio || 1;
+      const scale = 1 / dpr;
+      topBar.style.transformOrigin = "0 0";
+      topBar.style.transform = `scale(${scale})`;
+      // adjust spacing so content doesn't overlap the visually-scaled bar
+      mainContainer.style.marginTop = `${Math.round(ORIGINAL_CONTAINER_MARGIN * scale)}px`;
+      lastDpr = dpr;
+    }
+
+    // initial
+    updateTopBarScale();
+    // update on resize (covers many zoom cases)
+    window.addEventListener("resize", updateTopBarScale);
+    // fallback: poll for DPR changes in browsers that don't fire resize on zoom
+    setInterval(() => {
+      if ((window.devicePixelRatio || 1) !== lastDpr) updateTopBarScale();
+    }, 300);
+  })();
+
+  // Accessible alert replacement for window.alert so NVDA reads messages
+  function showAlert(msg) {
+    try {
+      const live = document.getElementById("liveAlert");
+      if (!live) throw new Error("no live element");
+      live.textContent = String(msg);
+      // ensure screen readers announce it
+      live.classList.remove("sr-only");
+      // hide again after a few seconds to keep UI clean
+      setTimeout(() => {
+        live.classList.add("sr-only");
+        live.textContent = "";
+      }, 5000);
+      return;
+    } catch (e) {
+      // fallback
+      try {
+        window.alert(msg);
+      } catch (e2) {}
+    }
+  }
+
+  // Helper: decode blob/file to AudioBuffer
+  async function decodeAudioBufferFromArrayBuffer(arrayBuffer) {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      return await ac.decodeAudioData(arrayBuffer.slice(0));
+    } finally {
+      try {
+        ac.close();
+      } catch (e) {}
+    }
+  }
+
+  // compute peak dB of an AudioBuffer
+  function computePeakDb(audioBuffer) {
+    let peak = 0;
+    for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++) {
+      const d = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < d.length; i++)
+        if (Math.abs(d[i]) > peak) peak = Math.abs(d[i]);
+    }
+    return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+  }
+
+  // render an AudioBuffer with a gain applied and return a WAV Blob
+  async function renderBufferWithGainToWav(audioBuffer, gainLinear) {
+    const numChannels = audioBuffer.numberOfChannels;
+    const length = audioBuffer.length;
+    const sampleRate = audioBuffer.sampleRate;
+    const offline = new (
+      window.OfflineAudioContext || window.webkitOfflineAudioContext
+    )(numChannels, length, sampleRate);
+    const src = offline.createBufferSource();
+    src.buffer = audioBuffer;
+    const gain = offline.createGain();
+    gain.gain.value = gainLinear;
+    src.connect(gain).connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+
+    // encode to WAV (PCM16)
+    const numCh = rendered.numberOfChannels;
+    const sr = rendered.sampleRate;
+    const samples = rendered.length * numCh;
+    const bitsPerSample = 16;
+    const blockAlign = (numCh * bitsPerSample) / 8;
+    const byteRate = sr * blockAlign;
+    const buffer = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(buffer);
+    function writeString(view, offset, string) {
+      for (let i = 0; i < string.length; i++)
+        view.setUint8(offset + i, string.charCodeAt(i));
+    }
+    writeString(view, 0, "RIFF");
+    view.setUint32(4, 36 + samples * 2, true);
+    writeString(view, 8, "WAVE");
+    writeString(view, 12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numCh, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    writeString(view, 36, "data");
+    view.setUint32(40, samples * 2, true);
+
+    let offset = 44;
+    const channelData = [];
+    for (let ch = 0; ch < numCh; ch++)
+      channelData.push(rendered.getChannelData(ch));
+    for (let i = 0; i < rendered.length; i++) {
+      for (let ch = 0; ch < numCh; ch++) {
+        let sample = channelData[ch][i];
+        sample = Math.max(-1, Math.min(1, sample));
+        view.setInt16(
+          offset,
+          sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+          true,
+        );
+        offset += 2;
+      }
+    }
+    return new Blob([view], { type: "audio/wav" });
+  }
+
+  // Given a blob (wav/mp3), apply additional gain while ensuring peak <= targetPeakDb
+  async function applyGainToBlobWithPeakLimit(
+    blob,
+    desiredGainLinear,
+    targetPeakDb,
+  ) {
+    const ab = await blob.arrayBuffer();
+    const decoded = await decodeAudioBufferFromArrayBuffer(ab);
+    const currentPeakDb = computePeakDb(decoded);
+    // compute allowed gain to not exceed targetPeakDb
+    let allowedGain = desiredGainLinear;
+    if (Number.isFinite(currentPeakDb) && Number.isFinite(targetPeakDb)) {
+      const intendedPeakDb =
+        currentPeakDb + 20 * Math.log10(desiredGainLinear || 1);
+      if (intendedPeakDb > targetPeakDb) {
+        allowedGain = Math.pow(10, (targetPeakDb - currentPeakDb) / 20);
+      }
+    }
+    if (Math.abs(allowedGain - 1) < 1e-6) {
+      // nothing to change (gain 1)
+      return blob;
+    }
+    return await renderBufferWithGainToWav(decoded, allowedGain);
+  }
+
+  // Create a preview blob applying LUFS/Peak via adjuster, then extra per-item gain if needed
+  async function createPreviewBlob(file, targetLufs, targetPeak, perItemGain) {
+    // compute valid values
+    const useLufs = Number.isFinite(targetLufs) ? targetLufs : -23;
+    const usePeak = Number.isFinite(targetPeak) ? targetPeak : -1;
+    if (
+      !window.ajustador ||
+      typeof window.ajustador.adjustFile !== "function"
+    ) {
+      // fallback: just apply perItemGain to original file
+      const rawAb = await file.arrayBuffer();
+      const decoded = await decodeAudioBufferFromArrayBuffer(rawAb);
+      return await renderBufferWithGainToWav(decoded, perItemGain || 1);
+    }
+    // produce adjusted blob (approx LUFS + peak)
+    const adjustedBlob = await window.ajustador.adjustFile(
+      file,
+      useLufs,
+      usePeak,
+    );
+    if (!perItemGain || Math.abs(perItemGain - 1) < 1e-6) return adjustedBlob;
+    // apply extra gain but cap to usePeak
+    return await applyGainToBlobWithPeakLimit(
+      adjustedBlob,
+      perItemGain,
+      usePeak,
+    );
+  }
+
+  // Overlay audio selected by user (File)
+  let selectedOverlayFile = null;
+  const overlayBtn = document.getElementById("overlayBtn");
+  const overlayInput = document.getElementById("overlayInput");
+  if (overlayBtn && overlayInput) {
+    overlayBtn.addEventListener("click", () => overlayInput.click());
+    overlayInput.addEventListener("change", (ev) => {
+      const f = (ev.target.files || [])[0];
+      if (!f) return;
+      selectedOverlayFile = f;
+      overlayBtn.textContent = "Som ✓";
+      overlayBtn.setAttribute("title", "Áudio selecionado: " + f.name);
+      showAlert("Áudio selecionado: " + f.name);
+    });
+  }
+
   // monta lista a partir de handles (FileSystemFileHandle) ou File objects
   async function montarListaDeFiles(items) {
     // items: array of {name, getFile: async ()=>File} or File
@@ -45,10 +251,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       div.innerHTML = `
         <span class="nome">${name}</span>
-        <input class="num1" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="LUFS">
-        <input class="num2" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="Peak (dB)">
-        <button class="play">▶️</button>
-        <button class="mix">🎚️</button>
+        <input class="num1" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="LUFS" aria-label="LUFS">
+        <input class="num2" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="Peak (dB)" aria-label="Peak">
+        <label class="sr-only" for="vol">Volume do item</label>
+        <input class="vol" type="range" min="0" max="2" step="0.01" value="1" aria-label="Volume do item" aria-describedby="hintVol">
+        <button class="play" aria-label="Tocar" title="Tocar">▶️</button>
+        <button class="mix" aria-label="Ajustar" title="Ajustar">🎚️</button>
       `;
 
       const playBtn = div.querySelector(".play");
@@ -59,27 +267,117 @@ document.addEventListener("DOMContentLoaded", async () => {
         try {
           if (!audio) {
             const file = await getFile();
-            objectUrl = URL.createObjectURL(file);
+            const rawLufs = div.querySelector(".num1").value;
+            const rawPeak = div.querySelector(".num2").value;
+            const targetLufs = parseNumberInput(rawLufs);
+            const targetPeak = parseNumberInput(rawPeak);
+            const volEl = div.querySelector(".vol");
+            const perItemGain = volEl ? parseFloat(volEl.value || 1) : 1;
+
+            // show generating message
+            playBtn.disabled = true;
+            playBtn.textContent = "⏳";
+            showAlert("Gerando pré-escuta...");
+
+            let previewBlob = null;
+            try {
+              previewBlob = await createPreviewBlob(
+                file,
+                targetLufs,
+                targetPeak,
+                perItemGain,
+              );
+            } catch (e) {
+              console.warn(
+                "createPreviewBlob falhou, tocando arquivo original",
+                e,
+              );
+              // fallback to raw file
+              previewBlob = file;
+            }
+
+            objectUrl = URL.createObjectURL(previewBlob);
             audio = new Audio(objectUrl);
-            audio.addEventListener("ended", () => {
+
+            // per-item gain was baked into the preview blob; do not apply extra realtime multiplier (avoids double-gain)
+
+            // if overlay selected, create its audio
+            let overlayObjectUrl = null;
+            let overlayAudio = null;
+            if (selectedOverlayFile) {
+              try {
+                overlayObjectUrl = URL.createObjectURL(selectedOverlayFile);
+                overlayAudio = new Audio(overlayObjectUrl);
+                try {
+                  overlayAudio.volume = parseFloat(
+                    document.getElementById("overlayVol").value || 1,
+                  );
+                } catch (e) {}
+              } catch (e) {
+                console.warn("Falha ao criar overlay audio", e);
+                overlayAudio = null;
+              }
+            }
+
+            const cleanup = () => {
               playBtn.textContent = "▶️";
               if (audio) audio = null;
               if (objectUrl) {
                 URL.revokeObjectURL(objectUrl);
                 objectUrl = null;
               }
-            });
-            await audio.play();
+              if (overlayAudio) {
+                try {
+                  overlayAudio.pause();
+                } catch (e) {}
+                overlayAudio = null;
+              }
+              if (overlayObjectUrl) {
+                URL.revokeObjectURL(overlayObjectUrl);
+                overlayObjectUrl = null;
+              }
+            };
+
+            audio.addEventListener("ended", cleanup);
+            if (overlayAudio) overlayAudio.addEventListener("ended", cleanup);
+
+            // react to changes on global overlay volume while playing
+            const overlayVolEl = document.getElementById("overlayVol");
+            function handleOverlayVol() {
+              if (overlayAudio) {
+                try {
+                  overlayAudio.volume = parseFloat(overlayVolEl.value || 1);
+                } catch (e) {}
+              }
+            }
+            if (overlayVolEl)
+              overlayVolEl.addEventListener("input", handleOverlayVol);
+
+            // start both as close together as possible
+            if (overlayAudio) {
+              await Promise.all([audio.play(), overlayAudio.play()]);
+            } else {
+              await audio.play();
+            }
             playBtn.textContent = "⏸️";
+            playBtn.disabled = false;
           } else if (audio.paused) {
-            await audio.play();
+            try {
+              await audio.play();
+            } catch (e) {}
             playBtn.textContent = "⏸️";
           } else {
-            audio.pause();
+            try {
+              audio.pause();
+            } catch (e) {}
             playBtn.textContent = "▶️";
           }
         } catch (err) {
           console.error("Erro ao tocar arquivo", err);
+          showAlert(
+            "Erro ao tocar arquivo: " +
+              (err && err.message ? err.message : err),
+          );
         }
       });
 
@@ -124,7 +422,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             targetPeak <= 0;
 
           if (!targetLufsValid && !targetPeakValid) {
-            alert(
+            showAlert(
               "Valores inválidos. LUFS deve estar entre -70 e 0 (ex: -23,5). Peak entre -100 e 0 (ex: -1).",
             );
             throw new Error("Valores inválidos");
@@ -150,7 +448,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           await saveBlobToSaida(blob, `${outBase}.mp3`);
         } catch (err) {
           console.error("Erro ao ajustar arquivo", err);
-          alert("Erro ao ajustar: " + (err && err.message ? err.message : err));
+          showAlert(
+            "Erro ao ajustar: " + (err && err.message ? err.message : err),
+          );
         } finally {
           mixBtn.disabled = false;
           mixBtn.textContent = "🎚️";
@@ -424,7 +724,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           targetLufs < -70 ||
           targetLufs > 0
         ) {
-          alert("LUFS alvo inválido. Informe valor entre -70 e 0 (ex: -23,5).");
+          showAlert(
+            "LUFS alvo inválido. Informe valor entre -70 e 0 (ex: -23,5).",
+          );
           throw new Error("LUFS alvo inválido");
         }
         if (
@@ -432,7 +734,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           targetPeak < -100 ||
           targetPeak > 0
         ) {
-          alert("Peak alvo inválido. Informe valor entre -100 e 0 (ex: -1).");
+          showAlert(
+            "Peak alvo inválido. Informe valor entre -100 e 0 (ex: -1).",
+          );
           throw new Error("Peak alvo inválido");
         }
 
@@ -453,10 +757,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             console.error("Erro no item batch", err);
           }
         }
-        alert("Conversão em lote finalizada. Confira a pasta saida.");
+        showAlert("Conversão em lote finalizada. Confira a pasta saida.");
       } catch (err) {
         console.error(err);
-        alert("Erro na conversão em lote: " + (err.message || err));
+        showAlert("Erro na conversão em lote: " + (err.message || err));
       } finally {
         batchBtn.disabled = false;
         batchBtn.textContent = "Converter todos";
@@ -480,7 +784,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         document.getElementById("batchPeak").value,
       );
       if (!Number.isFinite(batchLufs) && !Number.isFinite(batchPeak)) {
-        alert("Insira LUFS ou Peak válidos para aplicar a todos.");
+        showAlert("Insira LUFS ou Peak válidos para aplicar a todos.");
         return;
       }
       const items = Array.from(document.querySelectorAll("#lista .item"));
@@ -490,7 +794,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (Number.isFinite(batchPeak))
           div.querySelector(".num2").value = batchPeak.toString();
       }
-      alert("Valores aplicados a todos os itens.");
+      showAlert("Valores aplicados a todos os itens.");
     });
   }
 
@@ -521,17 +825,17 @@ document.addEventListener("DOMContentLoaded", async () => {
           document.getElementById("batchPeak").value,
         );
         if (!Number.isFinite(batchLufs) || batchLufs < -70 || batchLufs > 0) {
-          alert("LUFS alvo inválido. Informe valor entre -70 e 0.");
+          showAlert("LUFS alvo inválido. Informe valor entre -70 e 0.");
           return;
         }
         if (!Number.isFinite(batchPeak) || batchPeak < -100 || batchPeak > 0) {
-          alert("Peak alvo inválido. Informe valor entre -100 e 0.");
+          showAlert("Peak alvo inválido. Informe valor entre -100 e 0.");
           return;
         }
 
         const ok = await ensureOutputDirForRun();
         if (!ok) {
-          alert("Pasta de saída é necessária para salvar os arquivos.");
+          showAlert("Pasta de saída é necessária para salvar os arquivos.");
           return;
         }
 
@@ -552,7 +856,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             console.error("Erro no item batch", err);
           }
         }
-        alert("Conversão em lote (valor único) finalizada.");
+        showAlert("Conversão em lote (valor único) finalizada.");
       } finally {
         convertUsingBatchBtn.disabled = false;
         convertUsingBatchBtn.textContent = "Converter todos (usar valor único)";
@@ -568,7 +872,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         const ok = await ensureOutputDirForRun();
         if (!ok) {
-          alert("Pasta de saída é necessária para salvar os arquivos.");
+          showAlert("Pasta de saída é necessária para salvar os arquivos.");
           return;
         }
 
@@ -606,7 +910,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             console.error("Erro no item individual", err);
           }
         }
-        alert("Conversão em lote (valores individuais) finalizada.");
+        showAlert("Conversão em lote (valores individuais) finalizada.");
       } finally {
         convertUsingIndividualBtn.disabled = false;
         convertUsingIndividualBtn.textContent =
