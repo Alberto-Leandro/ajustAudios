@@ -195,13 +195,93 @@ document.addEventListener("DOMContentLoaded", async () => {
       useLufs,
       usePeak,
     );
-    if (!perItemGain || Math.abs(perItemGain - 1) < 1e-6) return adjustedBlob;
-    // apply extra gain but cap to usePeak
-    return await applyGainToBlobWithPeakLimit(
-      adjustedBlob,
-      perItemGain,
-      usePeak,
-    );
+    let final = adjustedBlob;
+    if (perItemGain && Math.abs(perItemGain - 1) >= 1e-6) {
+      final = await applyGainToBlobWithPeakLimit(
+        adjustedBlob,
+        perItemGain,
+        usePeak,
+      );
+    }
+    // ensure minimum duration
+    return await ensureMinDurationBlob(final, 0.4);
+  }
+
+  // Render audioBuffer to WAV ensuring a minimum length (minSamples)
+  async function renderBufferWithMinLength(
+    audioBuffer,
+    minSamples,
+    gainLinear = 1,
+  ) {
+    const numChannels = audioBuffer.numberOfChannels;
+    const length = Math.max(audioBuffer.length, minSamples);
+    const sr = audioBuffer.sampleRate;
+    const offline = new (
+      window.OfflineAudioContext || window.webkitOfflineAudioContext
+    )(numChannels, length, sr);
+    const src = offline.createBufferSource();
+    src.buffer = audioBuffer;
+    const gain = offline.createGain();
+    gain.gain.value = gainLinear;
+    src.connect(gain).connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+
+    // encode to WAV (PCM16)
+    const numCh = rendered.numberOfChannels;
+    const sampleRate = rendered.sampleRate;
+    const samples = rendered.length * numCh;
+    const bitsPerSample = 16;
+    const blockAlign = (numCh * bitsPerSample) / 8;
+    const byteRate = sampleRate * blockAlign;
+    const buffer = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(buffer);
+    function writeString(view, offset, string) {
+      for (let i = 0; i < string.length; i++)
+        view.setUint8(offset + i, string.charCodeAt(i));
+    }
+    writeString(view, 0, "RIFF");
+    view.setUint32(4, 36 + samples * 2, true);
+    writeString(view, 8, "WAVE");
+    writeString(view, 12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numCh, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    writeString(view, 36, "data");
+    view.setUint32(40, samples * 2, true);
+
+    let offset = 44;
+    const channelData = [];
+    for (let ch = 0; ch < numCh; ch++)
+      channelData.push(rendered.getChannelData(ch));
+    for (let i = 0; i < rendered.length; i++) {
+      for (let ch = 0; ch < numCh; ch++) {
+        let sample = channelData[ch][i];
+        sample = Math.max(-1, Math.min(1, sample));
+        view.setInt16(
+          offset,
+          sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+          true,
+        );
+        offset += 2;
+      }
+    }
+    return new Blob([view], { type: "audio/wav" });
+  }
+
+  // Ensure a blob has at least minSeconds duration; if not, render with extra silence appended
+  async function ensureMinDurationBlob(blob, minSeconds) {
+    if (!blob) return blob;
+    const ab = await blob.arrayBuffer();
+    const decoded = await decodeAudioBufferFromArrayBuffer(ab);
+    if (!decoded || decoded.duration >= minSeconds) return blob;
+    const sr = decoded.sampleRate || 44100;
+    const minSamples = Math.ceil(minSeconds * sr);
+    return await renderBufferWithMinLength(decoded, minSamples, 1);
   }
 
   // Overlay audio selected by user (File)
@@ -253,8 +333,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         <span class="nome">${name}</span>
         <input class="num1" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="LUFS" aria-label="LUFS">
         <input class="num2" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="Peak (dB)" aria-label="Peak">
-        <label class="sr-only" for="vol">Volume do item</label>
-        <input class="vol" type="range" min="0" max="2" step="0.01" value="1" aria-label="Volume do item" aria-describedby="hintVol">
+        
         <button class="play" aria-label="Tocar" title="Tocar">▶️</button>
         <button class="mix" aria-label="Ajustar" title="Ajustar">🎚️</button>
       `;
@@ -271,8 +350,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const rawPeak = div.querySelector(".num2").value;
             const targetLufs = parseNumberInput(rawLufs);
             const targetPeak = parseNumberInput(rawPeak);
-            const volEl = div.querySelector(".vol");
-            const perItemGain = volEl ? parseFloat(volEl.value || 1) : 1;
+            const perItemGain = 1;
 
             // show generating message
             playBtn.disabled = true;
@@ -308,11 +386,6 @@ document.addEventListener("DOMContentLoaded", async () => {
               try {
                 overlayObjectUrl = URL.createObjectURL(selectedOverlayFile);
                 overlayAudio = new Audio(overlayObjectUrl);
-                try {
-                  overlayAudio.volume = parseFloat(
-                    document.getElementById("overlayVol").value || 1,
-                  );
-                } catch (e) {}
               } catch (e) {
                 console.warn("Falha ao criar overlay audio", e);
                 overlayAudio = null;
@@ -341,17 +414,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             audio.addEventListener("ended", cleanup);
             if (overlayAudio) overlayAudio.addEventListener("ended", cleanup);
 
-            // react to changes on global overlay volume while playing
-            const overlayVolEl = document.getElementById("overlayVol");
-            function handleOverlayVol() {
-              if (overlayAudio) {
-                try {
-                  overlayAudio.volume = parseFloat(overlayVolEl.value || 1);
-                } catch (e) {}
-              }
-            }
-            if (overlayVolEl)
-              overlayVolEl.addEventListener("input", handleOverlayVol);
+            // overlay volume control removed; overlay plays at its original level
 
             // start both as close together as possible
             if (overlayAudio) {
@@ -442,10 +505,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             useLufs ?? -23,
             usePeak ?? -1,
           );
+          // ensure minimum duration
+          const blobSafe = await ensureMinDurationBlob(blob, 0.4);
 
           // save blob to saida inside selectedDirHandle if available, otherwise ask user
           const outBase = name.replace(/\.[^.]+$/, "");
-          await saveBlobToSaida(blob, `${outBase}.mp3`);
+          await saveBlobToSaida(blobSafe, `${outBase}.mp3`);
         } catch (err) {
           console.error("Erro ao ajustar arquivo", err);
           showAlert(
@@ -751,8 +816,9 @@ document.addEventListener("DOMContentLoaded", async () => {
               targetLufs,
               targetPeak,
             );
+            const blobSafe = await ensureMinDurationBlob(blob, 0.4);
             const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
-            await saveBlobToSaida(blob, outName);
+            await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item batch", err);
           }
@@ -850,8 +916,9 @@ document.addEventListener("DOMContentLoaded", async () => {
               batchLufs,
               batchPeak,
             );
+            const blobSafe = await ensureMinDurationBlob(blob, 0.4);
             const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
-            await saveBlobToSaida(blob, outName);
+            await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item batch", err);
           }
@@ -904,8 +971,9 @@ document.addEventListener("DOMContentLoaded", async () => {
               validLufs ? targetLufs : -23,
               validPeak ? targetPeak : -1,
             );
+            const blobSafe = await ensureMinDurationBlob(blob, 0.4);
             const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
-            await saveBlobToSaida(blob, outName);
+            await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item individual", err);
           }
