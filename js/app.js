@@ -843,7 +843,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // Ask user to select output folder
-    if (window.showDirectoryPicker) {
+    if (window.showDirectoryPicker && !selectedOutDirHandle) {
       try {
         console.log("[saveBlobToSaida] Prompting user for directory");
         const base = await window.showDirectoryPicker({
