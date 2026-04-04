@@ -342,22 +342,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     return await renderBufferWithMinLength(decoded, minSamples, 1);
   }
 
-  // Overlay audio selected by user (File)
-  let selectedOverlayFile = null;
-  const overlayBtn = document.getElementById("overlayBtn");
-  const overlayInput = document.getElementById("overlayInput");
-  if (overlayBtn && overlayInput) {
-    overlayBtn.addEventListener("click", () => overlayInput.click());
-    overlayInput.addEventListener("change", (ev) => {
-      const f = (ev.target.files || [])[0];
-      if (!f) return;
-      selectedOverlayFile = f;
-      overlayBtn.textContent = "Som ✓";
-      overlayBtn.setAttribute("title", "Áudio selecionado: " + f.name);
-      showAlert("Áudio selecionado: " + f.name);
-    });
-  }
-
   // monta lista a partir de handles (FileSystemFileHandle) ou File objects
   async function montarLista(arquivos) {
     let entradaPath = null;
