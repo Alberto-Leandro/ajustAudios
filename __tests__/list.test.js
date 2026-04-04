@@ -22,8 +22,8 @@ describe("Audio folder list rendering", () => {
     window.electronAPI = null;
 
     // Mock the required DOM elements
-    const mockLista = document.createElement('ol');
-    mockLista.id = 'lista';
+    const mockLista = document.createElement("ol");
+    mockLista.id = "lista";
     document.body.appendChild(mockLista);
 
     // Mock required functions

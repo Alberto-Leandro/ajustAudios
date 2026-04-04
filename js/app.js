@@ -41,16 +41,30 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Testar disponibilidade da Electron API após carregamento
   (async () => {
     try {
-      if (!window.electronAPI || typeof window.electronAPI.showOpenDialog !== 'function') {
-        throw new Error("Electron API não está disponível no carregamento da página.");
+      if (
+        !window.electronAPI ||
+        typeof window.electronAPI.showOpenDialog !== "function"
+      ) {
+        throw new Error(
+          "Electron API não está disponível no carregamento da página.",
+        );
       }
       console.log("Electron API disponível:", window.electronAPI);
     } catch (err) {
       console.error("Erro na API do Electron:", err);
-      showAlert("Erro: " + err.message + ". Este aplicativo deve ser executado no Electron.");
+      showAlert(
+        "Erro: " +
+          err.message +
+          ". Este aplicativo deve ser executado no Electron.",
+      );
       try {
-        if (window.electronAPI && typeof window.electronAPI.logError === 'function') {
-          await window.electronAPI.logError(`Erro na API do Electron no carregamento: ${err.message || err}`);
+        if (
+          window.electronAPI &&
+          typeof window.electronAPI.logError === "function"
+        ) {
+          await window.electronAPI.logError(
+            `Erro na API do Electron no carregamento: ${err.message || err}`,
+          );
         }
       } catch (logErr) {
         console.error("Falha ao logar erro:", logErr);
@@ -671,17 +685,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     console.log("window.electronAPI:", window.electronAPI);
     try {
       // Verificar se Electron API está disponível
-      if (!window.electronAPI || typeof window.electronAPI.showOpenDialog !== 'function') {
+      if (
+        !window.electronAPI ||
+        typeof window.electronAPI.showOpenDialog !== "function"
+      ) {
         console.error("Electron API check failed");
         // Logar erro de API indisponível
         try {
-          if (window.electronAPI && typeof window.electronAPI.logError === 'function') {
-            await window.electronAPI.logError("Electron API não está disponível. Este aplicativo deve ser executado no Electron.");
+          if (
+            window.electronAPI &&
+            typeof window.electronAPI.logError === "function"
+          ) {
+            await window.electronAPI.logError(
+              "Electron API não está disponível. Este aplicativo deve ser executado no Electron.",
+            );
           }
         } catch (logErr) {
           console.error("Falha ao logar erro de API:", logErr);
         }
-        throw new Error("Electron API não está disponível. Este aplicativo deve ser executado no Electron.");
+        throw new Error(
+          "Electron API não está disponível. Este aplicativo deve ser executado no Electron.",
+        );
       }
 
       // Electron-only implementation
@@ -690,7 +714,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         title: "Selecione a pasta de ENTRADA (com arquivos MP3/WAV)",
       });
 
-      if (inputResult.canceled || !inputResult.filePaths || inputResult.filePaths.length === 0) {
+      if (
+        inputResult.canceled ||
+        !inputResult.filePaths ||
+        inputResult.filePaths.length === 0
+      ) {
         throw new Error("Seleção de pasta de entrada cancelada.");
       }
 
@@ -699,7 +727,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Read files from input folder
       const fs = require("fs");
       const path = require("path");
-      const fileNames = fs.readdirSync(inputPath)
+      const fileNames = fs
+        .readdirSync(inputPath)
         .filter((f) => /\.(mp3|wav)$/i.test(f))
         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
@@ -720,10 +749,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Select output folder
       const outputResult = await window.electronAPI.showOpenDialog({
         properties: ["openDirectory"],
-        title: "Selecione a pasta de SAÍDA (onde salvar os arquivos convertidos)",
+        title:
+          "Selecione a pasta de SAÍDA (onde salvar os arquivos convertidos)",
       });
 
-      if (outputResult.canceled || !outputResult.filePaths || outputResult.filePaths.length === 0) {
+      if (
+        outputResult.canceled ||
+        !outputResult.filePaths ||
+        outputResult.filePaths.length === 0
+      ) {
         throw new Error("Seleção de pasta de saída cancelada.");
       }
 
@@ -742,22 +776,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       const folderInputEl = document.getElementById("folderInput");
       if (folderInputEl) folderInputEl.style.display = "none";
 
-      showAlert("✓ Pastas selecionadas com sucesso! Você pode começar a converter os arquivos.");
-
+      showAlert(
+        "✓ Pastas selecionadas com sucesso! Você pode começar a converter os arquivos.",
+      );
     } catch (err) {
       console.error("Erro na seleção de pastas:", err);
       // Tentar logar o erro em arquivo
       try {
-        if (window.electronAPI && typeof window.electronAPI.logError === 'function') {
-          await window.electronAPI.logError(`Erro na seleção de pastas: ${err.message || err}`);
+        if (
+          window.electronAPI &&
+          typeof window.electronAPI.logError === "function"
+        ) {
+          await window.electronAPI.logError(
+            `Erro na seleção de pastas: ${err.message || err}`,
+          );
         }
       } catch (logErr) {
         console.error("Falha ao logar erro:", logErr);
       }
-      showAlert("Erro: " + (err.message || err) + "\n\nTente novamente e selecione ambas as pastas (entrada e saída).");
+      showAlert(
+        "Erro: " +
+          (err.message || err) +
+          "\n\nTente novamente e selecione ambas as pastas (entrada e saída).",
+      );
     }
   }
-
 
   async function saveBlobToSaida(blob, outName) {
     // Ensure outName has .mp3
@@ -769,7 +812,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Check if output directory is selected
     if (!selectedOutputPath) {
-      throw new Error("Pasta de saída não foi selecionada. Clique no botão 'Pasta' para selecionar as pastas de entrada e saída primeiro.");
+      throw new Error(
+        "Pasta de saída não foi selecionada. Clique no botão 'Pasta' para selecionar as pastas de entrada e saída primeiro.",
+      );
     }
 
     try {
@@ -800,11 +845,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     folderBtn.addEventListener("click", async () => {
       console.log("Botão Pasta clicado");
       // Verificar se Electron API está disponível antes de prosseguir
-      if (!window.electronAPI || typeof window.electronAPI.showOpenDialog !== 'function') {
-        showAlert("Electron API não disponível. Este app deve ser executado no Electron.");
+      if (
+        !window.electronAPI ||
+        typeof window.electronAPI.showOpenDialog !== "function"
+      ) {
+        showAlert(
+          "Electron API não disponível. Este app deve ser executado no Electron.",
+        );
         try {
-          if (window.electronAPI && typeof window.electronAPI.logError === 'function') {
-            await window.electronAPI.logError("Tentativa de usar Electron API sem disponibilidade no botão Pasta.");
+          if (
+            window.electronAPI &&
+            typeof window.electronAPI.logError === "function"
+          ) {
+            await window.electronAPI.logError(
+              "Tentativa de usar Electron API sem disponibilidade no botão Pasta.",
+            );
           }
         } catch (logErr) {
           console.error("Falha ao logar erro:", logErr);
