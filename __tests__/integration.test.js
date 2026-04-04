@@ -54,29 +54,31 @@ describe("Complete Audio Conversion Workflow", () => {
 
   test("should properly detect Electron environment", () => {
     // Verify that Electron detection code is present
-    const appJs = fs.readFileSync(
-      path.resolve(__dirname, "../js/app.js"),
+    const detectorJs = fs.readFileSync(
+      path.resolve(__dirname, "../js/electron-detector.js"),
       "utf8",
     );
-    expect(appJs).toContain("window.isElectronApp");
-    expect(appJs).toContain("window.getElectronAPI");
+    expect(detectorJs).toContain("window.isElectronApp");
+    expect(detectorJs).toContain("window.getElectronAPI");
   });
 
-  test("should use electronic API when writeFile available", () => {
-    // Verify that Electron API is properly checked
+  test("should use Electron-only with Node.js fs APIs", () => {
+    // Verify that Electron-only code uses Node.js fs for file operations
     const appJs = fs.readFileSync(
       path.resolve(__dirname, "../js/app.js"),
       "utf8",
     );
-    expect(appJs).toContain("electronAPI.writeFile");
+    expect(appJs).toContain("fs.writeFileSync");
+    expect(appJs).toContain("window.electronAPI.showOpenDialog");
   });
 
-  test("should handle File System Access API fallback", () => {
-    // Verify fallback code path exists
+  test("should only use Electron API (no web fallback)", () => {
+    // Verify that File System Access API fallback is removed
     const appJs = fs.readFileSync(
       path.resolve(__dirname, "../js/app.js"),
       "utf8",
     );
-    expect(appJs).toContain("showDirectoryPicker");
+    expect(appJs).not.toContain("showDirectoryPicker");
+    expect(appJs).toContain("window.electronAPI.showOpenDialog");
   });
 });

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const path = require("path");
 
 function createWindow() {
@@ -25,6 +25,16 @@ app.whenReady().then(() => {
   }
 
   createWindow();
+
+  // IPC handlers for dialogs
+  ipcMain.handle("show-open-dialog", async (event, options) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return dialog.showOpenDialog(win, options);
+  });
+  ipcMain.handle("show-save-dialog", async (event, options) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return dialog.showSaveDialog(win, options);
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
