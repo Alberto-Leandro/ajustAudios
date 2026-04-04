@@ -38,17 +38,31 @@
       <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-70" max="0" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
       <label>Peak alvo (dBFS): <input id="batchPeak" type="number" step="1" min="-100" max="0" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
       <button id="applyBatchValues" aria-describedby="hintApply">Aplicar em todos</button>
+      <button id="sumBatchValues" aria-describedby="hintSum">Somar em Todos</button>
       <button id="convertUsingBatch" aria-describedby="hintConvertDefault">Converter Padrão</button>
       <button id="convertUsingIndividual" aria-describedby="hintConvertList">Converter em lista</button>
     </div>
 
-    <ol id="lista"></ol>
+  </div>
+
+  <ol id="lista"></ol>
+
+  <div class="hints" style="display:none;">
+    <span id="hintBatchLufs">LUFS alvo para normalização de loudness (valores típicos: -23 para streaming, -16 para rádio).</span>
+    <span id="hintBatchPeak">Peak máximo permitido em dBFS (valores típicos: -1 para evitar clipping).</span>
+    <span id="hintApply">Copia os valores dos campos acima para todos os itens da lista.</span>
+    <span id="hintSum">Calcula a média dos valores de LUFS e Peak de todos os itens e aplica a média em todos.</span>
+    <span id="hintConvertDefault">Converte todos os arquivos usando os valores padrão (LUFS -23, Peak -1).</span>
+    <span id="hintConvertList">Converte cada arquivo usando os valores individuais da lista.</span>
+  </div>
   </div>
 
   <div id="liveAlert" role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"></div>
 
   <script src="js/lib/lame.min.js"></script>
+  <script src="js/utils.js"></script>
   <script src="js/ajustador.js"></script>
+  <script src="js/electron-detector.js"></script>
   <script src="js/app.js"></script>
 </body>
 

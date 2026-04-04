@@ -302,43 +302,70 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // monta lista a partir de handles (FileSystemFileHandle) ou File objects
   async function montarLista(arquivos) {
-    const fs = require("fs");
-    const path = require("path");
-    const root =
-      typeof __dirname !== "undefined"
-        ? __dirname
-        : path.dirname(decodeURIComponent(location.pathname));
-    const possibleRoots = [root];
-    if (typeof process !== "undefined" && process.resourcesPath) {
-      possibleRoots.push(
-        path.join(process.resourcesPath, "..", "app.asar.unpacked"),
-        path.join(process.resourcesPath, "..", "app"),
-        path.join(process.resourcesPath, ".."),
-      );
+    let entradaPath = null;
+
+    // Try to get entrada path from Electron API
+    if (
+      window.electronAPI &&
+      typeof window.electronAPI.getAppPaths === "function"
+    ) {
+      try {
+        const paths = window.electronAPI.getAppPaths();
+        entradaPath = paths.entradaDir;
+      } catch (err) {
+        console.warn("Erro ao obter caminhos do Electron", err);
+      }
     }
-    const entradaPath = possibleRoots
-      .map((candidate) => path.join(candidate, "entrada"))
-      .find((candidate) => fs.existsSync(candidate));
+
+    // Fallback: try using fs/path directly
+    if (!entradaPath) {
+      try {
+        const fs = require("fs");
+        const path = require("path");
+        const root =
+          typeof __dirname !== "undefined"
+            ? __dirname
+            : path.dirname(decodeURIComponent(location.pathname));
+        entradaPath = path.join(root, "entrada");
+        if (!fs.existsSync(entradaPath)) {
+          entradaPath = null;
+        }
+      } catch (err) {
+        console.warn("Erro ao calcular entradaPath com fs/path", err);
+      }
+    }
 
     const items = (arquivos || []).map((name) => {
-      const ext = path.extname(name).toLowerCase();
-      const type =
-        ext === ".wav" ? "audio/wav" : ext === ".mp3" ? "audio/mpeg" : "";
+      const ext = name.toLowerCase().endsWith(".wav") ? ".wav" : ".mp3";
+      const type = ext === ".wav" ? "audio/wav" : "audio/mpeg";
+
       return {
         name,
         getFile: async () => {
-          const buffer = await fs.promises.readFile(
-            path.join(entradaPath, name),
-          );
-          const arrayBuffer = buffer.buffer.slice(
-            buffer.byteOffset,
-            buffer.byteOffset + buffer.byteLength,
-          );
-          return new File([arrayBuffer], name, { type });
+          if (!entradaPath) {
+            throw new Error("Caminho de entrada não disponível");
+          }
+          try {
+            const fs = require("fs");
+            const path = require("path");
+            const filePath = path.join(entradaPath, name);
+            const buffer = await fs.promises.readFile(filePath);
+            const arrayBuffer = buffer.buffer.slice(
+              buffer.byteOffset,
+              buffer.byteOffset + buffer.byteLength,
+            );
+            return new File([arrayBuffer], name, { type });
+          } catch (err) {
+            throw new Error(`Erro ao ler arquivo ${name}: ${err.message}`);
+          }
         },
       };
     });
+
     await montarListaDeFiles(items);
+    window.appTest = window.appTest || {};
+    window.appTest.montarLista = montarLista;
+    window.appTest.montarListaDeFiles = montarListaDeFiles;
   }
 
   async function montarListaDeFiles(items) {
@@ -572,6 +599,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     return parseInt(s, 10);
   }
 
+  // Helper: validate LUFS range
+  function validateLufs(lufs) {
+    return Number.isFinite(lufs) && lufs >= -70 && lufs <= 0;
+  }
+
+  // Helper: validate Peak range
+  function validatePeak(peak) {
+    return Number.isFinite(peak) && peak >= -100 && peak <= 0;
+  }
+
+  // Expose helpers for automated tests
+  if (typeof window !== "undefined") {
+    window.appTest = window.appTest || {};
+    window.appTest.montarLista = montarLista;
+    window.appTest.montarListaDeFiles = montarListaDeFiles;
+  }
+
   // Handler para o botão de selecionar pasta
   const folderBtn = document.getElementById("folderBtn");
   const folderInput = document.getElementById("folderInput");
@@ -579,6 +623,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // keep reference to directory handle when user picked entrada via showDirectoryPicker
   let selectedDirHandle = null;
   let selectedOutDirHandle = null;
+  let selectedOutputPath = null;
   // removed reuseOutCheckbox per UI update
 
   async function wavBlobToMp3Blob(wavBlob) {
@@ -680,100 +725,227 @@ document.addEventListener("DOMContentLoaded", async () => {
       outName = outName.replace(/\.[^.]+$/, "") + ".mp3";
     }
 
-    // If in Electron, ask user to pick directory
-    if (
-      typeof process !== "undefined" &&
-      process.versions &&
-      process.versions.electron &&
-      window.electronAPI
-    ) {
-      try {
-        const result = await window.electronAPI.showOpenDialog({
-          properties: ["openDirectory"],
-        });
-        if (!result.canceled && result.filePaths.length > 0) {
-          const fs = require("fs");
-          const path = require("path");
-          const outPath = path.join(result.filePaths[0], outName);
-          const arrayBuffer = await blob.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          fs.writeFileSync(outPath, buffer);
-          showAlert(`Arquivo salvo em: ${outPath}`);
-          return;
-        }
-      } catch (err) {
-        console.warn("Falha ao salvar com dialog", err);
+    console.log("[saveBlobToSaida] Starting save for:", outName);
+    console.log("[saveBlobToSaida] isElectronApp():", window.isElectronApp?.());
+    console.log("[saveBlobToSaida] electronAPI:", window.electronAPI);
+
+    if (window.isElectronApp?.() && !selectedOutputPath) {
+      const ok = await ensureOutputDirForRun();
+      if (!ok) {
+        throw new Error("Pasta de saída é necessária para salvar os arquivos.");
       }
     }
+
+    // PRIORITY 1: Always try Electron first - it's the most reliable
+    const electronAPI = window.getElectronAPI?.() || window.electronAPI;
+
+    if (electronAPI && window.isElectronApp?.()) {
+      console.log("[saveBlobToSaida] Using Electron API");
+      try {
+        const arrayBuffer = await blob.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+
+        let saidaDir = null;
+        if (selectedOutputPath) {
+          saidaDir = selectedOutputPath;
+          console.log(
+            "[saveBlobToSaida] saidaDir from selectedOutputPath:",
+            saidaDir,
+          );
+        } else if (typeof electronAPI.getAppPaths === "function") {
+          const paths = electronAPI.getAppPaths();
+          saidaDir = paths.saidaDir;
+          console.log("[saveBlobToSaida] saidaDir from API:", saidaDir);
+        } else {
+          const path = require("path");
+          saidaDir = path.join(__dirname, "saida");
+          console.log("[saveBlobToSaida] saidaDir from __dirname:", saidaDir);
+        }
+
+        // Ensure directory exists
+        if (typeof electronAPI.ensureDir === "function") {
+          electronAPI.ensureDir(saidaDir);
+        } else {
+          const fs = require("fs");
+          if (!fs.existsSync(saidaDir)) {
+            fs.mkdirSync(saidaDir, { recursive: true });
+          }
+        }
+
+        // Write file
+        const path = require("path");
+        const outPath = path.join(saidaDir, outName);
+
+        if (typeof electronAPI.writeFile === "function") {
+          await electronAPI.writeFile(outPath, buffer);
+        } else {
+          const fs = require("fs");
+          fs.writeFileSync(outPath, buffer);
+        }
+
+        console.log("[saveBlobToSaida] File saved successfully:", outPath);
+        showAlert(`✓ Arquivo salvo em:\\n${outPath}`);
+        return;
+      } catch (err) {
+        console.error("[saveBlobToSaida] Electron save failed:", err);
+        showAlert(`ERRO ao salvar arquivo:\\n${err.message}`);
+        return; // Don't fall through to browser APIs
+      }
+    }
+
+    // PRIORITY 2: Browser fallback (only if NOT in Electron)
+    console.log(
+      "[saveBlobToSaida] Falling back to browser File System Access API",
+    );
 
     // if blob is WAV, try to convert to MP3 using lamejs
     if (blob && blob.type === "audio/wav") {
       try {
         blob = await wavBlobToMp3Blob(blob);
       } catch (err) {
-        // propagate helpful error
         throw new Error("Conversão para MP3 falhou: " + err.message);
       }
     }
 
-    // try to use selectedOutDirHandle first
-    try {
-      if (selectedOutDirHandle && selectedOutDirHandle.getFileHandle) {
+    // Try using previously selected output directory handle
+    if (selectedOutDirHandle && selectedOutDirHandle.getFileHandle) {
+      try {
+        console.log("[saveBlobToSaida] Using selectedOutDirHandle");
         const fh = await selectedOutDirHandle.getFileHandle(outName, {
           create: true,
         });
         const writable = await fh.createWritable();
         await writable.write(blob);
         await writable.close();
+        showAlert(`✓ Arquivo salvo com sucesso!`);
         return;
+      } catch (err) {
+        console.warn("[saveBlobToSaida] selectedOutDirHandle failed:", err);
       }
-
-      // fallback: if user previously selected input dir, create 'saida' inside it
-      if (selectedDirHandle && selectedDirHandle.getDirectoryHandle) {
-        try {
-          const outDir = await selectedDirHandle.getDirectoryHandle("saida", {
-            create: true,
-          });
-          const fh = await outDir.getFileHandle(outName, { create: true });
-          const writable = await fh.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          return;
-        } catch (err) {
-          // ignore and fall through to asking the user
-        }
-      }
-    } catch (err) {
-      console.warn(
-        "Falha ao salvar em selectedDirHandle, pedindo pasta ao usuário",
-        err,
-      );
     }
 
-    // ask user to pick output folder (will save directly into it)
+    // Try input directory with 'saida' subfolder
+    if (selectedDirHandle && selectedDirHandle.getDirectoryHandle) {
+      try {
+        console.log("[saveBlobToSaida] Using selectedDirHandle/saida");
+        const outDir = await selectedDirHandle.getDirectoryHandle("saida", {
+          create: true,
+        });
+        const fh = await outDir.getFileHandle(outName, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        showAlert(`✓ Arquivo salvo com sucesso!`);
+        return;
+      } catch (err) {
+        console.warn("[saveBlobToSaida] selectedDirHandle failed:", err);
+      }
+    }
+
+    // Ask user to select output folder
     if (window.showDirectoryPicker) {
-      const base = await window.showDirectoryPicker({ startIn: "documents" });
-      // persist selection for this run
-      selectedOutDirHandle = base;
-      const fh = await base.getFileHandle(outName, { create: true });
-      const writable = await fh.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return;
+      try {
+        console.log("[saveBlobToSaida] Prompting user for directory");
+        const base = await window.showDirectoryPicker({
+          startIn: "documents",
+        });
+        selectedOutDirHandle = base;
+        const fh = await base.getFileHandle(outName, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        showAlert(`✓ Arquivo salvo com sucesso!`);
+        return;
+      } catch (err) {
+        console.error("[saveBlobToSaida] Directory picker failed:", err);
+      }
     }
 
-    // fallback: trigger download
+    // PRIORITY 3: Fallback to browser download
+    console.log("[saveBlobToSaida] Falling back to download");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = outName;
     document.body.appendChild(a);
     a.click();
     a.remove();
+    showAlert(`Arquivo baixado como: ${outName}`);
   }
 
   if (folderBtn) {
     folderBtn.addEventListener("click", async () => {
-      // Primeiro tentar File System Access API
+      // Primeiro tentar Electron API
+      if (
+        window.electronAPI &&
+        typeof window.electronAPI.showOpenDialog === "function"
+      ) {
+        try {
+          const result = await window.electronAPI.showOpenDialog({
+            properties: ["openDirectory"],
+          });
+
+          if (
+            result.canceled ||
+            !result.filePaths ||
+            result.filePaths.length === 0
+          ) {
+            return;
+          }
+
+          const dirPath = result.filePaths[0];
+
+          // Use require to get fs and path inside Electron context
+          try {
+            const fs = require("fs");
+            const path = require("path");
+
+            // Read directory and filter audio files
+            const fileNames = fs
+              .readdirSync(dirPath)
+              .filter((f) => /\.(mp3|wav)$/i.test(f))
+              .sort((a, b) =>
+                a.localeCompare(b, undefined, { sensitivity: "base" }),
+              );
+
+            const files = fileNames.map((name) => ({
+              name,
+              getFile: async () => {
+                const buffer = await fs.promises.readFile(
+                  path.join(dirPath, name),
+                );
+                const arrayBuffer = buffer.buffer.slice(
+                  buffer.byteOffset,
+                  buffer.byteOffset + buffer.byteLength,
+                );
+                const ext = path.extname(name).toLowerCase();
+                const type = ext === ".wav" ? "audio/wav" : "audio/mpeg";
+                return new File([arrayBuffer], name, { type });
+              },
+            }));
+
+            // show converter controls now that folder selected
+            const converterControls =
+              document.getElementById("converterControls");
+            if (converterControls) converterControls.style.display = "";
+            // hide folder selection UI
+            const folderBtnEl = document.getElementById("folderBtn");
+            if (folderBtnEl) folderBtnEl.style.display = "none";
+            const folderInputEl = document.getElementById("folderInput");
+            if (folderInputEl) folderInputEl.style.display = "none";
+
+            await montarListaDeFiles(files);
+            return;
+          } catch (fsErr) {
+            console.warn("Erro ao ler diretório", fsErr);
+            showAlert("Erro ao ler diretório: " + (fsErr.message || fsErr));
+            return;
+          }
+        } catch (err) {
+          console.warn("Electron showOpenDialog falhou", err);
+        }
+      }
+
+      // Fallback: File System Access API (browsers modernos, não Electron)
       if (window.showDirectoryPicker) {
         try {
           // Nota: por razões de segurança não é possível abrir diretamente uma pasta arbitrária
@@ -783,7 +955,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           });
           const files = [];
 
-          // save handle so we can write into saida later
+          // save handle for input folder only; output folder is chosen separately when converting
           selectedDirHandle = dirHandle;
 
           for await (const entry of dirHandle.values()) {
@@ -816,7 +988,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (folderInput) {
         folderInput.value = null;
         folderInput.click();
+        return;
       }
+
+      showAlert("Nenhum método de seleção de pasta disponível.");
     });
   }
 
@@ -892,6 +1067,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const convertUsingIndividualBtn = document.getElementById(
     "convertUsingIndividual",
   );
+  const convertUsingBatchLabel =
+    convertUsingBatchBtn?.textContent || "Converter Padrão";
+  const convertUsingIndividualLabel =
+    convertUsingIndividualBtn?.textContent || "Converter em lista";
 
   if (applyBatchBtn) {
     applyBatchBtn.addEventListener("click", () => {
@@ -905,6 +1084,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         showAlert("Insira LUFS ou Peak válidos para aplicar a todos.");
         return;
       }
+      if (Number.isFinite(batchLufs) && (batchLufs < -70 || batchLufs > 0)) {
+        showAlert("LUFS deve estar entre -70 e 0.");
+        return;
+      }
+      if (Number.isFinite(batchPeak) && (batchPeak < -100 || batchPeak > 0)) {
+        showAlert("Peak deve estar entre -100 e 0.");
+        return;
+      }
       const items = Array.from(document.querySelectorAll("#lista .item"));
       for (const item of items) {
         if (Number.isFinite(batchLufs))
@@ -916,8 +1103,93 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  // Somar em Todos button
+  const sumBatchBtn = document.getElementById("sumBatchValues");
+  if (sumBatchBtn) {
+    sumBatchBtn.addEventListener("click", () => {
+      const batchLufs = parseNumberInput(
+        document.getElementById("batchLufs").value,
+      );
+      const batchPeak = parseNumberInput(
+        document.getElementById("batchPeak").value,
+      );
+
+      if (!Number.isFinite(batchLufs) && !Number.isFinite(batchPeak)) {
+        showAlert(
+          "Insira valores válidos de LUFS ou Peak para somar aos itens.",
+        );
+        return;
+      }
+
+      const items = Array.from(document.querySelectorAll("#lista .item"));
+      if (items.length === 0) {
+        showAlert("Nenhum item na lista.");
+        return;
+      }
+
+      items.forEach((item) => {
+        const num1 = item.querySelector(".num1");
+        const num2 = item.querySelector(".num2");
+        const itemLufs = parseNumberInput(num1.value);
+        const itemPeak = parseNumberInput(num2.value);
+
+        if (Number.isFinite(batchLufs)) {
+          if (Number.isFinite(itemLufs)) {
+            num1.value = (itemLufs + batchLufs).toString();
+          } else {
+            num1.value = batchLufs.toString();
+          }
+        }
+
+        if (Number.isFinite(batchPeak)) {
+          if (Number.isFinite(itemPeak)) {
+            num2.value = (itemPeak + batchPeak).toString();
+          } else {
+            num2.value = batchPeak.toString();
+          }
+        }
+      });
+
+      showAlert("Valores somados aos itens com sucesso.");
+    });
+  }
+
   async function ensureOutputDirForRun() {
-    // ask user to pick output folder for this run
+    if (window.isElectronApp?.()) {
+      if (selectedOutputPath) {
+        return true;
+      }
+
+      if (
+        window.electronAPI &&
+        typeof window.electronAPI.showOpenDialog === "function"
+      ) {
+        try {
+          const result = await window.electronAPI.showOpenDialog({
+            properties: ["openDirectory"],
+          });
+          if (
+            result.canceled ||
+            !result.filePaths ||
+            result.filePaths.length === 0
+          ) {
+            return false;
+          }
+          selectedOutputPath = result.filePaths[0];
+          return true;
+        } catch (err) {
+          console.warn("Seleção de pasta de saída no Electron cancelada", err);
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    if (selectedOutDirHandle) {
+      return true;
+    }
+
     if (window.showDirectoryPicker) {
       try {
         const out = await window.showDirectoryPicker({ startIn: "documents" });
@@ -978,8 +1250,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         showAlert("Conversão em lote (valor único) finalizada.");
       } finally {
         convertUsingBatchBtn.disabled = false;
-        convertUsingBatchBtn.textContent = "Converter todos (usar valor único)";
-        selectedOutDirHandle = null;
+        convertUsingBatchBtn.textContent = convertUsingBatchLabel;
       }
     });
   }
@@ -1007,7 +1278,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const validLufs = Number.isFinite(targetLufs);
             const validPeak = Number.isFinite(targetPeak);
             if (!validLufs && !validPeak) {
-              console.warn("Ignorando item com valores inválidos", item._name);
+              console.warn("Ignorando item com valores inválidos", div._name);
               continue;
             }
 
@@ -1018,7 +1289,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               validPeak ? targetPeak : -1,
             );
             const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
+            const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
             await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item individual", err);
@@ -1027,68 +1298,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         showAlert("Conversão em lote (valores individuais) finalizada.");
       } finally {
         convertUsingIndividualBtn.disabled = false;
-        convertUsingIndividualBtn.textContent =
-          "Converter todos (usar valores individuais)";
-        selectedOutDirHandle = null;
+        convertUsingIndividualBtn.textContent = convertUsingIndividualLabel;
       }
     });
   }
 
-  // Tenta usar Node FS (ambientes offline como Electron ou Node-enabled)
-  try {
-    if (typeof require === "function") {
-      const fs = require("fs");
-      const path = require("path");
-
-      const root =
-        typeof __dirname !== "undefined"
-          ? __dirname
-          : path.dirname(decodeURIComponent(location.pathname));
-      const possibleRoots = [root];
-      if (typeof process !== "undefined" && process.resourcesPath) {
-        possibleRoots.push(
-          path.join(process.resourcesPath, "..", "app.asar.unpacked"),
-          path.join(process.resourcesPath, "..", "app"),
-          path.join(process.resourcesPath, ".."),
-        );
-      }
-      const entradaPath = possibleRoots
-        .map((candidate) => path.join(candidate, "entrada"))
-        .find((candidate) => fs.existsSync(candidate));
-
-      if (entradaPath) {
-        let arquivos = fs
-          .readdirSync(entradaPath)
-          .filter((f) => /\.(mp3|wav)$/i.test(f));
-        arquivos.sort((a, b) =>
-          a.localeCompare(b, undefined, { sensitivity: "base" }),
-        );
-        montarLista(arquivos);
-        return;
-      }
-    }
-  } catch (err) {
-    console.warn(
-      "Node FS não disponível ou ocorreu erro; prosseguindo com fallback.",
-      err,
-    );
-  }
-
-  // Fallback: tenta buscar /list (caso o usuário esteja rodando um servidor local)
-  try {
-    const res = await fetch("/list");
-    if (res.ok) {
-      const arquivos = await res.json();
-      arquivos.sort((a, b) =>
-        a.localeCompare(b, undefined, { sensitivity: "base" }),
-      );
-      montarLista(arquivos);
-      return;
-    }
-  } catch (err) {
-    // ignora
-  }
-
+  // Apenas mostrar instrução inicial para o usuário
+  // Não fazer auto-load de arquivo na inicialização
   lista.innerHTML =
-    "<p>Não foi possível listar a pasta <strong>entrada/</strong>. Abra o app em um ambiente que permita leitura local (Node/Electron) ou rode um servidor local.</p>";
+    "<p style='text-align: center; margin-top: 20px; color: #999;'>Clique no botão <strong>Pasta</strong> acima para selecionar uma pasta contendo arquivos de áudio (MP3 ou WAV).</p>";
 });
