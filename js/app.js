@@ -571,13 +571,6 @@ document.addEventListener("DOMContentLoaded", async () => {
           // ensure minimum duration
           const blobSafe = await ensureMinDurationBlob(blob, 0.4);
 
-          // Ensure output folder is selected
-          const ok = await ensureOutputDirForRun();
-          if (!ok) {
-            showAlert("Pasta de saída é necessária para salvar o arquivo.");
-            return;
-          }
-
           // save blob to saida inside selectedDirHandle if available, otherwise ask user
           const outBase = name.replace(/\.[^.]+$/, "");
           await saveBlobToSaida(blobSafe, `${outBase}.mp3`);
@@ -631,6 +624,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   let selectedDirHandle = null;
   let selectedOutDirHandle = null;
   let selectedOutputPath = null;
+  let hasPromptedForOutput = false;
   // removed reuseOutCheckbox per UI update
 
   async function wavBlobToMp3Blob(wavBlob) {
@@ -849,8 +843,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
 
-    // Ask user to select output folder
-    if (window.showDirectoryPicker && !selectedOutDirHandle) {
+    // Ask user to select output folder (only once per session)
+    if (window.showDirectoryPicker && !hasPromptedForOutput) {
+      hasPromptedForOutput = true;
       try {
         console.log("[saveBlobToSaida] Prompting user for directory");
         const base = await window.showDirectoryPicker({
