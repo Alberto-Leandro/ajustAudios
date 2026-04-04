@@ -1,0 +1,35 @@
+{
+  "name": "ajuste-audios",
+  "productName": "AjusteAudios",
+  "version": "1.0.0",
+  "description": "Aplicativo desktop offline para ajuste de áudio com Electron.",
+  "author": "AjusteAudios",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.ajusteaudios.app",
+    "productName": "AjusteAudios",
+    "files": [
+      "**/*",
+      "!js/node_modules/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^26.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

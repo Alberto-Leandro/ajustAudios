@@ -5,6 +5,10 @@
 
 (function () {
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  // Ensure context is running
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
 
   function calcRmsAndPeak(audioBuffer) {
     let sum = 0;
@@ -69,8 +73,7 @@
     for (let i = 0; i < audioBuffer.length; i++) {
       for (let ch = 0; ch < numChannels; ch++) {
         let sample = channelData[ch][i];
-        // clamp
-        sample = Math.max(-1, Math.min(1, sample));
+        // allow distortion: no clamping
         view.setInt16(
           offset,
           sample < 0 ? sample * 0x8000 : sample * 0x7fff,

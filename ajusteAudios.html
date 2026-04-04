@@ -35,14 +35,14 @@
     <p>Os áudios são lidos de <strong>entrada/</strong> e exportados para <strong>saida/</strong> pelo script Node.</p>
 
     <div id="converterControls" style="display:none; margin-top:12px;">
-      <label>LUFS alvo: <input id="batchLufs" type="text" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
-      <label>Peak alvo (dBFS): <input id="batchPeak" type="text" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
+      <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-70" max="0" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
+      <label>Peak alvo (dBFS): <input id="batchPeak" type="number" step="1" min="-100" max="0" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
       <button id="applyBatchValues" aria-describedby="hintApply">Aplicar em todos</button>
       <button id="convertUsingBatch" aria-describedby="hintConvertDefault">Converter Padrão</button>
       <button id="convertUsingIndividual" aria-describedby="hintConvertList">Converter em lista</button>
     </div>
 
-    <div id="lista"></div>
+    <ol id="lista"></ol>
   </div>
 
   <div id="liveAlert" role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"></div>

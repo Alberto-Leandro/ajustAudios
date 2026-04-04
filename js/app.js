@@ -138,7 +138,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (let i = 0; i < rendered.length; i++) {
       for (let ch = 0; ch < numCh; ch++) {
         let sample = channelData[ch][i];
-        sample = Math.max(-1, Math.min(1, sample));
+        // allow distortion: no clamping
         view.setInt16(
           offset,
           sample < 0 ? sample * 0x8000 : sample * 0x7fff,
@@ -261,7 +261,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (let i = 0; i < rendered.length; i++) {
       for (let ch = 0; ch < numCh; ch++) {
         let sample = channelData[ch][i];
-        sample = Math.max(-1, Math.min(1, sample));
+        // allow distortion: no clamping
         view.setInt16(
           offset,
           sample < 0 ? sample * 0x8000 : sample * 0x7fff,
@@ -301,6 +301,46 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // monta lista a partir de handles (FileSystemFileHandle) ou File objects
+  async function montarLista(arquivos) {
+    const fs = require("fs");
+    const path = require("path");
+    const root =
+      typeof __dirname !== "undefined"
+        ? __dirname
+        : path.dirname(decodeURIComponent(location.pathname));
+    const possibleRoots = [root];
+    if (typeof process !== "undefined" && process.resourcesPath) {
+      possibleRoots.push(
+        path.join(process.resourcesPath, "..", "app.asar.unpacked"),
+        path.join(process.resourcesPath, "..", "app"),
+        path.join(process.resourcesPath, ".."),
+      );
+    }
+    const entradaPath = possibleRoots
+      .map((candidate) => path.join(candidate, "entrada"))
+      .find((candidate) => fs.existsSync(candidate));
+
+    const items = (arquivos || []).map((name) => {
+      const ext = path.extname(name).toLowerCase();
+      const type =
+        ext === ".wav" ? "audio/wav" : ext === ".mp3" ? "audio/mpeg" : "";
+      return {
+        name,
+        getFile: async () => {
+          const buffer = await fs.promises.readFile(
+            path.join(entradaPath, name),
+          );
+          const arrayBuffer = buffer.buffer.slice(
+            buffer.byteOffset,
+            buffer.byteOffset + buffer.byteLength,
+          );
+          return new File([arrayBuffer], name, { type });
+        },
+      };
+    });
+    await montarListaDeFiles(items);
+  }
+
   async function montarListaDeFiles(items) {
     // items: array of {name, getFile: async ()=>File} or File
     const arquivos = [];
@@ -323,22 +363,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     lista.innerHTML = "";
 
     arquivos.forEach(({ name, getFile }) => {
-      const div = document.createElement("div");
-      div.className = "item";
+      const li = document.createElement("li");
+      li.className = "item";
       // store getter for later batch operations
-      div._getFile = getFile;
-      div._name = name;
+      li._getFile = getFile;
+      li._name = name;
 
-      div.innerHTML = `
+      li.innerHTML = `
         <span class="nome">${name}</span>
-        <input class="num1" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="LUFS" aria-label="LUFS">
-        <input class="num2" type="text" inputmode="decimal" pattern="[-0-9.,]+" placeholder="Peak (dB)" aria-label="Peak">
-        
         <button class="play" aria-label="Tocar" title="Tocar">▶️</button>
+          <input class="num1" type="number" inputmode="numeric" step="1" placeholder="LUFS" aria-label="LUFS">
+          <input class="num2" type="number" inputmode="numeric" step="1" placeholder="Peak (dB)" aria-label="Peak">
+        
         <button class="mix" aria-label="Ajustar" title="Ajustar">🎚️</button>
       `;
 
-      const playBtn = div.querySelector(".play");
+      const playBtn = li.querySelector(".play");
       let audio = null;
       let objectUrl = null;
 
@@ -346,8 +386,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         try {
           if (!audio) {
             const file = await getFile();
-            const rawLufs = div.querySelector(".num1").value;
-            const rawPeak = div.querySelector(".num2").value;
+            const rawLufs = li.querySelector(".num1").value;
+            const rawPeak = li.querySelector(".num2").value;
             const targetLufs = parseNumberInput(rawLufs);
             const targetPeak = parseNumberInput(rawPeak);
             const perItemGain = 1;
@@ -444,7 +484,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       });
 
-      const mixBtn = div.querySelector(".mix");
+      const mixBtn = li.querySelector(".mix");
 
       // analyze file and prefill inputs
       (async () => {
@@ -455,12 +495,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             typeof window.ajustador.analyzeFile === "function"
           ) {
             const info = await window.ajustador.analyzeFile(file);
-            const n1 = div.querySelector(".num1");
-            const n2 = div.querySelector(".num2");
+            const n1 = li.querySelector(".num1");
+            const n2 = li.querySelector(".num2");
             if (info && typeof info.lufs === "number")
-              n1.value = info.lufs.toFixed(2);
+              n1.value = Math.round(info.lufs).toString();
             if (info && typeof info.peak === "number")
-              n2.value = info.peak.toFixed(2);
+              n2.value = Math.round(info.peak).toString();
           }
         } catch (err) {
           console.warn("analyzeFile falhou", err);
@@ -472,17 +512,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         mixBtn.textContent = "⏳";
         try {
           const file = await getFile();
-          const rawLufs = div.querySelector(".num1").value;
-          const rawPeak = div.querySelector(".num2").value;
+          const rawLufs = li.querySelector(".num1").value;
+          const rawPeak = li.querySelector(".num2").value;
           const targetLufs = parseNumberInput(rawLufs);
           const targetPeak = parseNumberInput(rawPeak);
 
-          const targetLufsValid =
-            Number.isFinite(targetLufs) && targetLufs >= -70 && targetLufs <= 0;
-          const targetPeakValid =
-            Number.isFinite(targetPeak) &&
-            targetPeak >= -100 &&
-            targetPeak <= 0;
+          const targetLufsValid = Number.isFinite(targetLufs);
+          const targetPeakValid = Number.isFinite(targetPeak);
 
           if (!targetLufsValid && !targetPeakValid) {
             showAlert(
@@ -522,16 +558,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       });
 
-      lista.appendChild(div);
+      lista.appendChild(li);
     });
   }
 
-  // Helper: parse numeric inputs allowing comma or dot; returns number or NaN
+  // Helper: parse numeric inputs but only accept integers (no decimals); returns number or NaN
   function parseNumberInput(str) {
     if (str === undefined || str === null) return NaN;
-    const s = String(str).trim().replace(",", ".");
-    if (!/^-?\d+(?:\.\d+)?$/.test(s)) return NaN;
-    return parseFloat(s);
+    const s = String(str).trim();
+    // allow comma as thousands/locale? we disallow decimals completely
+    if (s.length === 0) return NaN;
+    if (!/^-?\d+$/.test(s)) return NaN;
+    return parseInt(s, 10);
   }
 
   // Handler para o botão de selecionar pasta
@@ -640,6 +678,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Ensure outName has .mp3
     if (!/\.mp3$/i.test(outName)) {
       outName = outName.replace(/\.[^.]+$/, "") + ".mp3";
+    }
+
+    // If in Electron, ask user to pick directory
+    if (
+      typeof process !== "undefined" &&
+      process.versions &&
+      process.versions.electron &&
+      window.electronAPI
+    ) {
+      try {
+        const result = await window.electronAPI.showOpenDialog({
+          properties: ["openDirectory"],
+        });
+        if (!result.canceled && result.filePaths.length > 0) {
+          const fs = require("fs");
+          const path = require("path");
+          const outPath = path.join(result.filePaths[0], outName);
+          const arrayBuffer = await blob.arrayBuffer();
+          const buffer = Buffer.from(arrayBuffer);
+          fs.writeFileSync(outPath, buffer);
+          showAlert(`Arquivo salvo em: ${outPath}`);
+          return;
+        }
+      } catch (err) {
+        console.warn("Falha ao salvar com dialog", err);
+      }
     }
 
     // if blob is WAV, try to convert to MP3 using lamejs
@@ -784,31 +848,19 @@ document.addEventListener("DOMContentLoaded", async () => {
           document.getElementById("batchPeak").value,
         );
 
-        if (
-          !Number.isFinite(targetLufs) ||
-          targetLufs < -70 ||
-          targetLufs > 0
-        ) {
-          showAlert(
-            "LUFS alvo inválido. Informe valor entre -70 e 0 (ex: -23,5).",
-          );
+        if (!Number.isFinite(targetLufs)) {
+          showAlert("LUFS alvo inválido. Informe um número válido.");
           throw new Error("LUFS alvo inválido");
         }
-        if (
-          !Number.isFinite(targetPeak) ||
-          targetPeak < -100 ||
-          targetPeak > 0
-        ) {
-          showAlert(
-            "Peak alvo inválido. Informe valor entre -100 e 0 (ex: -1).",
-          );
+        if (!Number.isFinite(targetPeak)) {
+          showAlert("Peak alvo inválido. Informe um número válido.");
           throw new Error("Peak alvo inválido");
         }
 
         const items = Array.from(document.querySelectorAll("#lista .item"));
-        for (const div of items) {
+        for (const item of items) {
           try {
-            const getFile = div._getFile;
+            const getFile = item._getFile;
             if (!getFile) continue;
             const file = await getFile();
             const blob = await window.ajustador.adjustFile(
@@ -817,7 +869,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               targetPeak,
             );
             const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
+            const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
             await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item batch", err);
@@ -854,11 +906,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
       const items = Array.from(document.querySelectorAll("#lista .item"));
-      for (const div of items) {
+      for (const item of items) {
         if (Number.isFinite(batchLufs))
-          div.querySelector(".num1").value = batchLufs.toString();
+          item.querySelector(".num1").value = batchLufs.toString();
         if (Number.isFinite(batchPeak))
-          div.querySelector(".num2").value = batchPeak.toString();
+          item.querySelector(".num2").value = batchPeak.toString();
       }
       showAlert("Valores aplicados a todos os itens.");
     });
@@ -890,12 +942,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         const batchPeak = parseNumberInput(
           document.getElementById("batchPeak").value,
         );
-        if (!Number.isFinite(batchLufs) || batchLufs < -70 || batchLufs > 0) {
-          showAlert("LUFS alvo inválido. Informe valor entre -70 e 0.");
+        if (!Number.isFinite(batchLufs)) {
+          showAlert("LUFS alvo inválido. Informe um número válido.");
           return;
         }
-        if (!Number.isFinite(batchPeak) || batchPeak < -100 || batchPeak > 0) {
-          showAlert("Peak alvo inválido. Informe valor entre -100 e 0.");
+        if (!Number.isFinite(batchPeak)) {
+          showAlert("Peak alvo inválido. Informe um número válido.");
           return;
         }
 
@@ -906,9 +958,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         const items = Array.from(document.querySelectorAll("#lista .item"));
-        for (const div of items) {
+        for (const item of items) {
           try {
-            const getFile = div._getFile;
+            const getFile = item._getFile;
             if (!getFile) continue;
             const file = await getFile();
             const blob = await window.ajustador.adjustFile(
@@ -917,7 +969,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               batchPeak,
             );
             const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
+            const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
             await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item batch", err);
@@ -952,16 +1004,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             const rawPeak = div.querySelector(".num2").value;
             const targetLufs = parseNumberInput(rawLufs);
             const targetPeak = parseNumberInput(rawPeak);
-            const validLufs =
-              Number.isFinite(targetLufs) &&
-              targetLufs >= -70 &&
-              targetLufs <= 0;
-            const validPeak =
-              Number.isFinite(targetPeak) &&
-              targetPeak >= -100 &&
-              targetPeak <= 0;
+            const validLufs = Number.isFinite(targetLufs);
+            const validPeak = Number.isFinite(targetPeak);
             if (!validLufs && !validPeak) {
-              console.warn("Ignorando item com valores inválidos", div._name);
+              console.warn("Ignorando item com valores inválidos", item._name);
               continue;
             }
 
@@ -972,7 +1018,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               validPeak ? targetPeak : -1,
             );
             const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
+            const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
             await saveBlobToSaida(blobSafe, outName);
           } catch (err) {
             console.error("Erro no item individual", err);
@@ -998,9 +1044,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         typeof __dirname !== "undefined"
           ? __dirname
           : path.dirname(decodeURIComponent(location.pathname));
-      const entradaPath = path.join(root, "entrada");
+      const possibleRoots = [root];
+      if (typeof process !== "undefined" && process.resourcesPath) {
+        possibleRoots.push(
+          path.join(process.resourcesPath, "..", "app.asar.unpacked"),
+          path.join(process.resourcesPath, "..", "app"),
+          path.join(process.resourcesPath, ".."),
+        );
+      }
+      const entradaPath = possibleRoots
+        .map((candidate) => path.join(candidate, "entrada"))
+        .find((candidate) => fs.existsSync(candidate));
 
-      if (fs.existsSync(entradaPath)) {
+      if (entradaPath) {
         let arquivos = fs
           .readdirSync(entradaPath)
           .filter((f) => /\.(mp3|wav)$/i.test(f));
