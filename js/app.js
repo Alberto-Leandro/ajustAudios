@@ -571,6 +571,13 @@ document.addEventListener("DOMContentLoaded", async () => {
           // ensure minimum duration
           const blobSafe = await ensureMinDurationBlob(blob, 0.4);
 
+          // Ensure output folder is selected
+          const ok = await ensureOutputDirForRun();
+          if (!ok) {
+            showAlert("Pasta de saída é necessária para salvar o arquivo.");
+            return;
+          }
+
           // save blob to saida inside selectedDirHandle if available, otherwise ask user
           const outBase = name.replace(/\.[^.]+$/, "");
           await saveBlobToSaida(blobSafe, `${outBase}.mp3`);
