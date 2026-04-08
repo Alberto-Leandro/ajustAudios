@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>Scanner de Pasta</title>
+  <title>uarConversor</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 
@@ -30,12 +30,12 @@
   </div>
 
   <div class="container">
-    <h1>Scanner de Pasta</h1>
+    <h1>uarConversor</h1>
 
-    <p>Os áudios são lidos de <strong>entrada/</strong> e exportados para <strong>saida/</strong> pelo script Node.</p>
+    <p>Clique no botão <strong>Pasta</strong> para selecionar a pasta de entrada (com seus arquivos de áudio em MP3 ou WAV) e a pasta de saída (onde os arquivos convertidos serão salvos).</p>
 
     <div id="converterControls" style="display:none; margin-top:12px;">
-      <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-70" max="0" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
+      <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-100" max="0" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
       <label>Peak alvo (dBFS): <input id="batchPeak" type="number" step="1" min="-100" max="0" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
       <button id="applyBatchValues" aria-describedby="hintApply">Aplicar em todos</button>
       <button id="sumBatchValues" aria-describedby="hintSum">Somar em Todos</button>

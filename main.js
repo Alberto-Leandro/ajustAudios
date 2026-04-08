@@ -16,6 +16,9 @@ function createWindow() {
   });
 
   win.setMenuBarVisibility(false);
+  win.webContents.on("did-finish-load", () => {
+    win.setTitle("uarConversor");
+  });
   win.loadFile(path.join(__dirname, "ajusteAudios.html"));
 }
 

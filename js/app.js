@@ -441,8 +441,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       li.innerHTML = `
         <span class="nome">${name}</span>
         <button class="play" aria-label="Tocar" title="Tocar">▶️</button>
-          <input class="num1" type="number" inputmode="numeric" step="1" placeholder="LUFS" aria-label="LUFS">
-          <input class="num2" type="number" inputmode="numeric" step="1" placeholder="Peak (dB)" aria-label="Peak">
+          <input class="num1" type="number" min="-100" max="0"inputmode="numeric" step="1" placeholder="LUFS" aria-label="LUFS">
+          <input class="num2" type="number" inputmode="numeric" step="1" min="-100" max="0"placeholder="Peak (dB)" aria-label="Peak">
         
         <button class="mix" aria-label="Ajustar" title="Ajustar">🎚️</button>
       `;
@@ -1092,5 +1092,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Apenas mostrar instrução inicial para o usuário
   // Não fazer auto-load de arquivo na inicialização
   lista.innerHTML =
-    "<p style='text-align: center; margin-top: 20px; color: #999;'>Clique no botão <strong>Pasta</strong> acima para selecionar uma pasta contendo arquivos de áudio (MP3 ou WAV).</p>";
+    "<p style='text-align: center; margin-top: 20px; color: #ffffff;'>Desenvolvido por Alberto Leandro Lima em Março de 2026. Contato: <a href=´´mailto:umalbertoreal@getMaxListeners.com``>umalbertoreal@gmail.com</a>.</p>";
 });
