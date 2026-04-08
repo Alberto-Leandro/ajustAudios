@@ -38,37 +38,107 @@ if (overlayBtn && overlayInput) {
 document.addEventListener("DOMContentLoaded", async () => {
   const lista = document.getElementById("lista");
 
-  // Testar disponibilidade da Electron API após carregamento
+  const httpApi = {
+    async select_input_directory() {
+      const response = await fetch("/api/select-input", { method: "POST" });
+      const payload = await response.json();
+      return payload.path || null;
+    },
+    async select_output_directory() {
+      const response = await fetch("/api/select-output", { method: "POST" });
+      const payload = await response.json();
+      return payload.path || null;
+    },
+    async list_audio_files(inputPath) {
+      const query = new URLSearchParams({ inputPath: String(inputPath || "") });
+      const response = await fetch(`/api/list-audio-files?${query.toString()}`);
+      const payload = await response.json();
+      return payload.files || [];
+    },
+    async read_audio_file(inputPath, filename) {
+      const query = new URLSearchParams({
+        inputPath: String(inputPath || ""),
+        filename: String(filename || ""),
+      });
+      const response = await fetch(`/api/read-audio-file?${query.toString()}`);
+      return response.json();
+    },
+    async save_output_file(outputPath, outName, base64Data, mimeType) {
+      const response = await fetch("/api/save-output-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outputPath, outName, base64Data, mimeType }),
+      });
+      return response.json();
+    },
+    async log_error(message) {
+      await fetch("/api/log-error", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      return true;
+    },
+  };
+
+  function getHostApi() {
+    if (window.pywebview && window.pywebview.api) {
+      return window.pywebview.api;
+    }
+    return httpApi;
+  }
+
+  async function logHostError(message) {
+    try {
+      const api = getHostApi();
+      if (typeof api.log_error === "function") {
+        await api.log_error(String(message));
+      }
+    } catch (err) {
+      console.error("Falha ao logar erro no host:", err);
+    }
+  }
+
+  function arrayBufferToBase64(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...chunk);
+    }
+    return btoa(binary);
+  }
+
+  function base64ToFile(base64Data, name, mimeType) {
+    const binary = atob(base64Data || "");
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes.buffer], name, {
+      type: mimeType || "application/octet-stream",
+    });
+  }
+
+  // Testar disponibilidade da API Python após carregamento
   (async () => {
     try {
-      if (
-        !window.electronAPI ||
-        typeof window.electronAPI.showOpenDialog !== "function"
-      ) {
-        throw new Error(
-          "Electron API não está disponível no carregamento da página.",
-        );
+      const api = getHostApi();
+      if (typeof api.select_input_directory !== "function") {
+        throw new Error("API Python incompleta no carregamento da página.");
       }
-      console.log("Electron API disponível:", window.electronAPI);
+      console.log("API Python disponível:", api);
     } catch (err) {
-      console.error("Erro na API do Electron:", err);
+      console.error("Erro na API Python:", err);
       showAlert(
         "Erro: " +
           err.message +
-          ". Este aplicativo deve ser executado no Electron.",
+          ". Este aplicativo deve ser executado em Python.",
       );
-      try {
-        if (
-          window.electronAPI &&
-          typeof window.electronAPI.logError === "function"
-        ) {
-          await window.electronAPI.logError(
-            `Erro na API do Electron no carregamento: ${err.message || err}`,
-          );
-        }
-      } catch (logErr) {
-        console.error("Falha ao logar erro:", logErr);
-      }
+      await logHostError(
+        `Erro na API Python no carregamento: ${err.message || err}`,
+      );
     }
   })();
 
@@ -344,65 +414,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // monta lista a partir de handles (FileSystemFileHandle) ou File objects
   async function montarLista(arquivos) {
-    let entradaPath = null;
-
-    // Try to get entrada path from Electron API
-    if (
-      window.electronAPI &&
-      typeof window.electronAPI.getAppPaths === "function"
-    ) {
-      try {
-        const paths = window.electronAPI.getAppPaths();
-        entradaPath = paths.entradaDir;
-      } catch (err) {
-        console.warn("Erro ao obter caminhos do Electron", err);
-      }
+    const inputPath = selectedInputPath;
+    if (!inputPath) {
+      throw new Error("Pasta de entrada não foi selecionada.");
     }
 
-    // Fallback: try using fs/path directly
-    if (!entradaPath) {
-      try {
-        const fs = require("fs");
-        const path = require("path");
-        const root =
-          typeof __dirname !== "undefined"
-            ? __dirname
-            : path.dirname(decodeURIComponent(location.pathname));
-        entradaPath = path.join(root, "entrada");
-        if (!fs.existsSync(entradaPath)) {
-          entradaPath = null;
+    const api = getHostApi();
+    const items = (arquivos || []).map((name) => ({
+      name,
+      getFile: async () => {
+        const payload = await api.read_audio_file(inputPath, name);
+        if (!payload || !payload.ok) {
+          throw new Error(
+            (payload && payload.error) || `Erro ao ler arquivo ${name}`,
+          );
         }
-      } catch (err) {
-        console.warn("Erro ao calcular entradaPath com fs/path", err);
-      }
-    }
-
-    const items = (arquivos || []).map((name) => {
-      const ext = name.toLowerCase().endsWith(".wav") ? ".wav" : ".mp3";
-      const type = ext === ".wav" ? "audio/wav" : "audio/mpeg";
-
-      return {
-        name,
-        getFile: async () => {
-          if (!entradaPath) {
-            throw new Error("Caminho de entrada não disponível");
-          }
-          try {
-            const fs = require("fs");
-            const path = require("path");
-            const filePath = path.join(entradaPath, name);
-            const buffer = await fs.promises.readFile(filePath);
-            const arrayBuffer = buffer.buffer.slice(
-              buffer.byteOffset,
-              buffer.byteOffset + buffer.byteLength,
-            );
-            return new File([arrayBuffer], name, { type });
-          } catch (err) {
-            throw new Error(`Erro ao ler arquivo ${name}: ${err.message}`);
-          }
-        },
-      };
-    });
+        return base64ToFile(payload.data, name, payload.mimeType);
+      },
+    }));
 
     await montarListaDeFiles(items);
     window.appTest = window.appTest || {};
@@ -661,91 +690,50 @@ document.addEventListener("DOMContentLoaded", async () => {
   const folderBtn = document.getElementById("folderBtn");
   const folderInput = document.getElementById("folderInput");
 
-  // Output directory path (Electron only)
+  // Input/Output directory path
+  let selectedInputPath = null;
   let selectedOutputPath = null;
 
   async function selectFoldersAndLoadFiles() {
     console.log("selectFoldersAndLoadFiles called");
-    console.log("window.electronAPI:", window.electronAPI);
     try {
-      // Verificar se Electron API está disponível
-      if (
-        !window.electronAPI ||
-        typeof window.electronAPI.showOpenDialog !== "function"
-      ) {
-        console.error("Electron API check failed");
-        // Logar erro de API indisponível
-        try {
-          if (
-            window.electronAPI &&
-            typeof window.electronAPI.logError === "function"
-          ) {
-            await window.electronAPI.logError(
-              "Electron API não está disponível. Este aplicativo deve ser executado no Electron.",
-            );
-          }
-        } catch (logErr) {
-          console.error("Falha ao logar erro de API:", logErr);
-        }
+      const api = getHostApi();
+      if (typeof api.select_input_directory !== "function") {
         throw new Error(
-          "Electron API não está disponível. Este aplicativo deve ser executado no Electron.",
+          "API Python não está disponível para seleção de pasta.",
         );
       }
 
-      // Electron-only implementation
-      const inputResult = await window.electronAPI.showOpenDialog({
-        properties: ["openDirectory"],
-        title: "Selecione a pasta de ENTRADA (com arquivos MP3/WAV)",
-      });
-
-      if (
-        inputResult.canceled ||
-        !inputResult.filePaths ||
-        inputResult.filePaths.length === 0
-      ) {
+      const inputPath = await api.select_input_directory();
+      if (!inputPath) {
         throw new Error("Seleção de pasta de entrada cancelada.");
       }
 
-      const inputPath = inputResult.filePaths[0];
+      const outputPath = await api.select_output_directory();
+      if (!outputPath) {
+        throw new Error("Seleção de pasta de saída cancelada.");
+      }
 
-      // Read files from input folder
-      const fs = require("fs");
-      const path = require("path");
-      const fileNames = fs
-        .readdirSync(inputPath)
-        .filter((f) => /\.(mp3|wav)$/i.test(f))
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+      const fileNames = await api.list_audio_files(inputPath);
+      if (!Array.isArray(fileNames)) {
+        throw new Error("Falha ao listar arquivos da pasta de entrada.");
+      }
 
       const inputFiles = fileNames.map((name) => ({
         name,
         getFile: async () => {
-          const buffer = await fs.promises.readFile(path.join(inputPath, name));
-          const arrayBuffer = buffer.buffer.slice(
-            buffer.byteOffset,
-            buffer.byteOffset + buffer.byteLength,
-          );
-          const ext = path.extname(name).toLowerCase();
-          const type = ext === ".wav" ? "audio/wav" : "audio/mpeg";
-          return new File([arrayBuffer], name, { type });
+          const payload = await api.read_audio_file(inputPath, name);
+          if (!payload || !payload.ok) {
+            throw new Error(
+              (payload && payload.error) || `Erro ao ler arquivo ${name}`,
+            );
+          }
+          return base64ToFile(payload.data, name, payload.mimeType);
         },
       }));
 
-      // Select output folder
-      const outputResult = await window.electronAPI.showOpenDialog({
-        properties: ["openDirectory"],
-        title:
-          "Selecione a pasta de SAÍDA (onde salvar os arquivos convertidos)",
-      });
-
-      if (
-        outputResult.canceled ||
-        !outputResult.filePaths ||
-        outputResult.filePaths.length === 0
-      ) {
-        throw new Error("Seleção de pasta de saída cancelada.");
-      }
-
-      selectedOutputPath = outputResult.filePaths[0];
+      selectedInputPath = inputPath;
+      selectedOutputPath = outputPath;
 
       // Load files and show controls
       await montarListaDeFiles(inputFiles);
@@ -765,19 +753,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       );
     } catch (err) {
       console.error("Erro na seleção de pastas:", err);
-      // Tentar logar o erro em arquivo
-      try {
-        if (
-          window.electronAPI &&
-          typeof window.electronAPI.logError === "function"
-        ) {
-          await window.electronAPI.logError(
-            `Erro na seleção de pastas: ${err.message || err}`,
-          );
-        }
-      } catch (logErr) {
-        console.error("Falha ao logar erro:", logErr);
-      }
+      await logHostError(`Erro na seleção de pastas: ${err.message || err}`);
       showAlert(
         "Erro: " +
           (err.message || err) +
@@ -803,21 +779,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     try {
       const arrayBuffer = await blob.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      const path = require("path");
-      const fs = require("fs");
-
-      // Ensure directory exists
-      if (!fs.existsSync(selectedOutputPath)) {
-        fs.mkdirSync(selectedOutputPath, { recursive: true });
+      const base64Data = arrayBufferToBase64(arrayBuffer);
+      const api = getHostApi();
+      const result = await api.save_output_file(
+        selectedOutputPath,
+        outName,
+        base64Data,
+        blob.type || "audio/wav",
+      );
+      if (!result || !result.ok) {
+        throw new Error((result && result.error) || "Falha ao salvar arquivo");
       }
 
-      // Write file
-      const outPath = path.join(selectedOutputPath, outName);
-      fs.writeFileSync(outPath, buffer);
-
-      console.log("[saveBlobToSaida] File saved successfully:", outPath);
-      showAlert(`✓ Arquivo salvo em:\\n${outPath}`);
+      console.log("[saveBlobToSaida] File saved successfully:", result.path);
+      showAlert(`✓ Arquivo salvo em:\n${result.path}`);
     } catch (err) {
       console.error("[saveBlobToSaida] Save failed:", err);
       throw new Error("Falha ao salvar arquivo: " + err.message);
@@ -828,26 +803,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     console.log("Adicionando event listener para folderBtn");
     folderBtn.addEventListener("click", async () => {
       console.log("Botão Pasta clicado");
-      // Verificar se Electron API está disponível antes de prosseguir
-      if (
-        !window.electronAPI ||
-        typeof window.electronAPI.showOpenDialog !== "function"
-      ) {
-        showAlert(
-          "Electron API não disponível. Este app deve ser executado no Electron.",
-        );
-        try {
-          if (
-            window.electronAPI &&
-            typeof window.electronAPI.logError === "function"
-          ) {
-            await window.electronAPI.logError(
-              "Tentativa de usar Electron API sem disponibilidade no botão Pasta.",
-            );
-          }
-        } catch (logErr) {
-          console.error("Falha ao logar erro:", logErr);
-        }
+      let api = null;
+      try {
+        api = getHostApi();
+      } catch (err) {
+        console.error("Falha ao obter API do host", err);
+      }
+      if (!api || typeof api.select_input_directory !== "function") {
+        showAlert("API Python não disponível. Execute via app.py.");
+        await logHostError("Tentativa de uso sem API Python disponível.");
         return;
       }
       await selectFoldersAndLoadFiles();

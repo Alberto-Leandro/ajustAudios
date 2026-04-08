@@ -52,33 +52,30 @@ describe("Complete Audio Conversion Workflow", () => {
     expect(appJs).toContain("async function saveBlobToSaida");
   });
 
-  test("should properly detect Electron environment", () => {
-    // Verify that Electron detection code is present
-    const detectorJs = fs.readFileSync(
-      path.resolve(__dirname, "../js/electron-detector.js"),
-      "utf8",
-    );
-    expect(detectorJs).toContain("window.isElectronApp");
-    expect(detectorJs).toContain("window.getElectronAPI");
-  });
-
-  test("should use Electron-only with Node.js fs APIs", () => {
-    // Verify that Electron-only code uses Node.js fs for file operations
+  test("should expose python host bridge usage in app.js", () => {
     const appJs = fs.readFileSync(
       path.resolve(__dirname, "../js/app.js"),
       "utf8",
     );
-    expect(appJs).toContain("fs.writeFileSync");
-    expect(appJs).toContain("window.electronAPI.showOpenDialog");
+    expect(appJs).toContain("window.pywebview");
+    expect(appJs).toContain("select_input_directory");
   });
 
-  test("should only use Electron API (no web fallback)", () => {
-    // Verify that File System Access API fallback is removed
+  test("should save outputs through python host api", () => {
     const appJs = fs.readFileSync(
       path.resolve(__dirname, "../js/app.js"),
       "utf8",
     );
-    expect(appJs).not.toContain("showDirectoryPicker");
-    expect(appJs).toContain("window.electronAPI.showOpenDialog");
+    expect(appJs).toContain("save_output_file");
+    expect(appJs).not.toContain("fs.writeFileSync");
+  });
+
+  test("should no longer depend on electron api", () => {
+    const appJs = fs.readFileSync(
+      path.resolve(__dirname, "../js/app.js"),
+      "utf8",
+    );
+    expect(appJs).not.toContain("window.electronAPI");
+    expect(appJs).not.toContain('require("fs")');
   });
 });

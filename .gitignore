@@ -1,8 +1,12 @@
 node_modules/
 dist/
+build/
 out/
 *.asar
 *.exe
+__pycache__/
+*.pyc
+.venv/
 npm-debug.log*
 yarn-error.log*
 .DS_Store

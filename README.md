@@ -3,23 +3,22 @@ Funções:
 - Ajuste do volume em LUFS
 - Conversão de wav para mp3 na saída
 - Preenchimento de áudios curtos com silêncio até 0.4s
-- Uso offline via Electron
+- Uso offline via Python + servidor local Flask
 
 Execução:
 
-1. Instale dependências no diretório principal:
-   `npm install`
+1. Instale dependências Python no diretório principal:
+   `pip install -r requirements.txt`
 2. Inicie o app localmente:
-   `npm start`
-3. Gere a versão unpacked para teste:
-   `npm run build -- --dir`
-4. Gere instaladores/portable:
-   `npm run dist`
+   `python app.py`
+3. Gere o executável Windows com PyInstaller:
+   `pyinstaller --noconfirm AjusteAudios.spec`
 
 Observação:
 
-- Não use `npm install build`; isso instala um pacote npm diferente e não gera o app.
-- O executável gerado estará em `dist/win-unpacked/AjusteAudios.exe`.
+- O executável gerado estará em `dist/AjusteAudios/AjusteAudios.exe` ou `dist/AjusteAudios.exe`, dependendo da configuração local do PyInstaller.
+- Os testes frontend continuam disponíveis via Jest (`npm test`).
+- Ao iniciar `app.py`, a aplicação abre no navegador padrão apontando para `http://127.0.0.1:8765`.
 
 Uso:
 

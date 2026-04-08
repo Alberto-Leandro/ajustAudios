@@ -2,37 +2,15 @@
   "name": "ajuste-audios",
   "productName": "AjusteAudios",
   "version": "1.0.0",
-  "description": "Aplicativo desktop offline para ajuste de áudio com Electron.",
+  "description": "Aplicativo desktop offline para ajuste de áudio com Python + Flask.",
   "author": "AjusteAudios",
-  "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "python app.py",
     "test": "jest",
     "test:watch": "jest --watch",
-    "build": "electron-builder",
-    "dist": "electron-builder"
-  },
-  "build": {
-    "appId": "com.ajusteaudios.app",
-    "productName": "AjusteAudios",
-    "files": [
-      "**/*",
-      "!js/node_modules/**"
-    ],
-    "win": {
-      "target": [
-        "nsis",
-        "portable"
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false
-    }
+    "build:exe": "pyinstaller --noconfirm AjusteAudios.spec"
   },
   "devDependencies": {
-    "electron": "^26.0.0",
-    "electron-builder": "^26.0.0",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0"
   },

@@ -2,6 +2,12 @@
 
 Este projeto inclui uma suíte completa de testes unitários para validar as funcionalidades principais, especialmente após alterações no código.
 
+Arquitetura atual:
+
+- Host desktop: Python + Flask local
+- UI: HTML/CSS/JS
+- Testes automatizados de frontend: Jest
+
 ## Instalação de Dependências de Teste
 
 Para instalar as dependências necessárias para rodar os testes:
@@ -11,6 +17,13 @@ npm install
 ```
 
 Isto irá instalar Jest e outras dependências de desenvolvimento.
+
+Para executar a aplicação desktop em Python durante testes manuais:
+
+```bash
+pip install -r requirements.txt
+python app.py
+```
 
 ## Executar Testes
 
