@@ -119,3 +119,78 @@ button {
   clip: rect(1px, 1px, 1px, 1px);
   white-space: nowrap; /* added line */
 }
+
+/* Folder path display next to Entrada/Saída buttons */
+.folder-path {
+  font-size: 12px;
+  color: #ffffff;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+body.light .folder-path {
+  color: #ffffff;
+}
+
+/* Conversion modal overlay */
+#conversionModal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#conversionModal[hidden] {
+  display: none;
+}
+
+.conv-modal-card {
+  background: #111111;
+  border: 3px solid #ffff00;
+  border-radius: 10px;
+  padding: 2rem 2.5rem;
+  max-width: 480px;
+  width: 90vw;
+  text-align: center;
+  color: #ffffff;
+}
+
+body.light .conv-modal-card {
+  background: #f5f5f5;
+  border-color: #000000;
+  color: #000000;
+}
+
+.conv-modal-card h2 {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+}
+
+.conv-modal-card p {
+  white-space: pre-line;
+  margin: 0 0 1.5rem;
+  line-height: 1.5;
+}
+
+.conv-modal-card button {
+  background: #ffff00;
+  color: #000000;
+  border: 2px solid #000000;
+  padding: 10px 32px;
+  font-size: 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  margin: 0;
+}
+
+.conv-modal-card button:focus {
+  outline: 4px dashed #00ffff;
+  outline-offset: 4px;
+}

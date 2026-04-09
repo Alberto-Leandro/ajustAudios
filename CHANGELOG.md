@@ -1,5 +1,14 @@
 # Resumo das Alterações Implementadas
 
+## Data: 08/04/2026
+
+### Migração para janela dedicada
+
+- O app deixou de abrir no navegador padrão e passou a iniciar em janela dedicada com pywebview.
+- O backend Flask foi mantido como servidor local interno para preservar o fluxo atual de arquivos e conversão.
+- O fechamento da janela agora encerra o host do app, evitando que o processo permaneça em execução no Windows após o usuário fechar a interface.
+- O texto dos caminhos de entrada e saída passou para branco para evitar o baixo contraste do cinza.
+
 ## Data: 04/04/2026
 
 ### Problemas Identificados e Corrigidos

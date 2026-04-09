@@ -3,7 +3,7 @@ Funções:
 - Ajuste do volume em LUFS
 - Conversão de wav para mp3 na saída
 - Preenchimento de áudios curtos com silêncio até 0.4s
-- Uso offline via Python + servidor local Flask
+- Uso offline via Python + janela dedicada pywebview com backend Flask local
 
 Execução:
 
@@ -18,10 +18,10 @@ Observação:
 
 - O executável gerado estará em `dist/AjusteAudios/AjusteAudios.exe` ou `dist/AjusteAudios.exe`, dependendo da configuração local do PyInstaller.
 - Os testes frontend continuam disponíveis via Jest (`npm test`).
-- Ao iniciar `app.py`, a aplicação abre no navegador padrão apontando para `http://127.0.0.1:8765`.
+- Ao iniciar `app.py`, a aplicação abre em janela dedicada do próprio app; o backend Flask continua local e não depende mais do navegador padrão.
 
 Uso:
 
-- Copie arquivos de áudio para `entrada/` ou utilize o botão "Pasta".
+- Copie arquivos de áudio para `entrada/` ou utilize os botões `Entrada` e `Saída`.
 - O app salva os arquivos convertidos na pasta escolhida pelo usuário.
 - Valores de volume acima de 0 são permitidos e causarão distorção no áudio.

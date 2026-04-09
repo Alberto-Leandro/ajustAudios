@@ -10,33 +10,36 @@
 <body class="dark">
 
   <div class="top-controls" role="region" aria-label="Controles principais">
-    <button id="folderBtn" aria-describedby="hintFolder">Pasta</button>
+    <button id="inputBtn" aria-describedby="hintInput">Entrada</button>
+    <span id="inputPathDisplay" class="folder-path" aria-live="polite"></span>
+    <button id="outputBtn" aria-describedby="hintOutput">Saída</button>
+    <span id="outputPathDisplay" class="folder-path" aria-live="polite"></span>
     <button id="overlayBtn" aria-describedby="hintOverlay">Som</button>
 
-    <input id="folderInput" type="file" webkitdirectory directory multiple style="display:none">
     <input id="overlayInput" type="file" accept="audio/*" style="display:none">
     <button id="invertBtn" class="invert" aria-describedby="hintInvert">Inverter</button>
     <span id="hints" class="sr-only">
-      <span id="hintFolder">Selecionar pasta de entrada contendo arquivos de áudio.</span>
+      <span id="hintInput">Selecionar pasta de entrada contendo arquivos de áudio.</span>
+      <span id="hintOutput">Selecionar pasta de saída onde os arquivos convertidos serão salvos.</span>
       <span id="hintOverlay">Selecionar um único arquivo de áudio para reproduzir junto com cada som.</span>
       <span id="hintInvert">Alternar esquema de cores para alto contraste.</span>
       <span id="hintApply">Aplica os mesmos valores de LUFS/Peak a todos os arquivos da lista.</span>
+      <span id="hintSum">Soma os valores dos campos acima aos valores individuais de LUFS e Peak de cada arquivo na lista.</span>
       <span id="hintConvertDefault">Converte todos os arquivos usando os valores padronizados acima (LUFS/Peak).</span>
       <span id="hintConvertList">Converte cada arquivo usando os valores informados na lista individualmente.</span>
       <span id="hintBatchLufs">Valor LUFS a ser usado em operações em lote.</span>
       <span id="hintBatchPeak">Valor de pico (dB) a ser usado em operações em lote.</span>
-
     </span>
   </div>
 
   <div class="container">
     <h1>uarConversor</h1>
 
-    <p>Clique no botão <strong>Pasta</strong> para selecionar a pasta de entrada (com seus arquivos de áudio em MP3 ou WAV) e a pasta de saída (onde os arquivos convertidos serão salvos).</p>
+    <p>Clique em <strong>Entrada</strong> para selecionar a pasta com seus arquivos de áudio (MP3 ou WAV) e em <strong>Saída</strong> para escolher onde os arquivos convertidos serão salvos. Ambos os botões permanecem visíveis para que você possa alterar as pastas a qualquer momento.</p>
 
     <div id="converterControls" style="display:none; margin-top:12px;">
-      <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-100" max="0" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
-      <label>Peak alvo (dBFS): <input id="batchPeak" type="number" step="1" min="-100" max="0" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
+      <label>LUFS alvo: <input id="batchLufs" type="number" step="1" min="-100" max="100" value="-23" aria-label="LUFS alvo" aria-describedby="hintBatchLufs"></label>
+      <label>Peak alvo (dBFS): <input id="batchPeak" type="number" step="1" min="-100" max="100" value="-1" aria-label="Peak alvo" aria-describedby="hintBatchPeak"></label>
       <button id="applyBatchValues" aria-describedby="hintApply">Aplicar em todos</button>
       <button id="sumBatchValues" aria-describedby="hintSum">Somar em Todos</button>
       <button id="convertUsingBatch" aria-describedby="hintConvertDefault">Converter Padrão</button>
@@ -47,14 +50,14 @@
 
   <ol id="lista"></ol>
 
-  <div class="hints" style="display:none;">
-    <span id="hintBatchLufs">LUFS alvo para normalização de loudness (valores típicos: -23 para streaming, -16 para rádio).</span>
-    <span id="hintBatchPeak">Peak máximo permitido em dBFS (valores típicos: -1 para evitar clipping).</span>
-    <span id="hintApply">Copia os valores dos campos acima para todos os itens da lista.</span>
-    <span id="hintSum">Calcula a média dos valores de LUFS e Peak de todos os itens e aplica a média em todos.</span>
-    <span id="hintConvertDefault">Converte todos os arquivos usando os valores padrão (LUFS -23, Peak -1).</span>
-    <span id="hintConvertList">Converte cada arquivo usando os valores individuais da lista.</span>
-  </div>
+
+
+  <div id="conversionModal" role="dialog" aria-modal="true" aria-labelledby="convModalTitle" hidden tabindex="-1">
+    <div class="conv-modal-card">
+      <h2 id="convModalTitle">Convertendo...</h2>
+      <p id="convModalProgress">Preparando...</p>
+      <button id="convModalOk" hidden>OK</button>
+    </div>
   </div>
 
   <div id="liveAlert" role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"></div>

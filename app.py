@@ -5,13 +5,14 @@ import os
 import subprocess
 import sys
 import threading
-import webbrowser
 from pathlib import Path
 from tkinter import Tk, filedialog
 from typing import Any
 
 from flask import Flask, jsonify, request, send_from_directory
 from imageio_ffmpeg import get_ffmpeg_exe
+import webview
+from werkzeug.serving import make_server
 
 
 class HostApi:
@@ -205,17 +206,52 @@ def create_server(app_root: Path) -> Flask:
     return app
 
 
+class LocalServerThread(threading.Thread):
+    def __init__(self, app: Flask, host: str, port: int) -> None:
+        super().__init__(name="ajusteaudios-server", daemon=True)
+        self._server = make_server(host, port, app, threaded=True)
+        self.host = host
+        self.port = self._server.server_port
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def run(self) -> None:
+        self._server.serve_forever()
+
+    def shutdown(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
 def main() -> None:
     app_root = resolve_app_root()
     index_html = app_root / "ajusteAudios.html"
     if not index_html.exists():
         raise FileNotFoundError(f"Arquivo nao encontrado: {index_html}")
 
+    host = "127.0.0.1"
     port = int(os.getenv("AJUSTE_AUDIOS_PORT", "8765"))
+    host_api = HostApi(app_root)
     server = create_server(app_root)
+    server_thread = LocalServerThread(server, host, port)
+    server_thread.start()
 
-    threading.Timer(0.8, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    server.run(host="127.0.0.1", port=port, debug=False)
+    webview.create_window(
+        "uarConversor",
+        url=server_thread.url,
+        js_api=host_api,
+        width=1200,
+        height=860,
+        min_size=(960, 680),
+    )
+
+    try:
+        webview.start()
+    finally:
+        server_thread.shutdown()
+        server_thread.join(timeout=5)
 
 
 if __name__ == "__main__":

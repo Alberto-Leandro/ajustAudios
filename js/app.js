@@ -82,7 +82,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
 
   function getHostApi() {
-    if (window.pywebview && window.pywebview.api) {
+    if (
+      window.pywebview &&
+      window.pywebview.api &&
+      typeof window.pywebview.api.select_input_directory === "function"
+    ) {
       return window.pywebview.api;
     }
     return httpApi;
@@ -470,8 +474,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       li.innerHTML = `
         <span class="nome">${name}</span>
         <button class="play" aria-label="Tocar" title="Tocar">▶️</button>
-          <input class="num1" type="number" min="-100" max="0"inputmode="numeric" step="1" placeholder="LUFS" aria-label="LUFS">
-          <input class="num2" type="number" inputmode="numeric" step="1" min="-100" max="0"placeholder="Peak (dB)" aria-label="Peak">
+          <input class="num1" type="number" min="-100" max="100" inputmode="numeric" step="1" placeholder="LUFS" aria-label="LUFS">
+          <input class="num2" type="number" inputmode="numeric" step="1" min="-100" max="100" placeholder="Peak (dB)" aria-label="Peak">
         
         <button class="mix" aria-label="Ajustar" title="Ajustar">🎚️</button>
       `;
@@ -479,8 +483,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const playBtn = li.querySelector(".play");
       let audio = null;
       let objectUrl = null;
+      let isGenerating = false;
 
       playBtn.addEventListener("click", async () => {
+        if (isGenerating) return;
         try {
           if (!audio) {
             const file = await getFile();
@@ -491,7 +497,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             const perItemGain = 1;
 
             // show generating message
-            playBtn.disabled = true;
+            isGenerating = true;
+            playBtn.setAttribute("aria-busy", "true");
             playBtn.textContent = "⏳";
             showAlert("Gerando pré-escuta...");
 
@@ -561,7 +568,8 @@ document.addEventListener("DOMContentLoaded", async () => {
               await audio.play();
             }
             playBtn.textContent = "⏸️";
-            playBtn.disabled = false;
+            isGenerating = false;
+            playBtn.removeAttribute("aria-busy");
           } else if (audio.paused) {
             try {
               await audio.play();
@@ -574,6 +582,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             playBtn.textContent = "▶️";
           }
         } catch (err) {
+          isGenerating = false;
+          playBtn.removeAttribute("aria-busy");
           console.error("Erro ao tocar arquivo", err);
           showAlert(
             "Erro ao tocar arquivo: " +
@@ -671,12 +681,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Helper: validate LUFS range
   function validateLufs(lufs) {
-    return Number.isFinite(lufs) && lufs >= -70 && lufs <= 0;
+    return Number.isFinite(lufs) && lufs >= -100 && lufs <= 100;
   }
 
   // Helper: validate Peak range
   function validatePeak(peak) {
-    return Number.isFinite(peak) && peak >= -100 && peak <= 0;
+    return Number.isFinite(peak) && peak >= -100 && peak <= 100;
   }
 
   // Expose helpers for automated tests
@@ -686,32 +696,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.appTest.montarListaDeFiles = montarListaDeFiles;
   }
 
-  // Handler para o botão de selecionar pasta
-  const folderBtn = document.getElementById("folderBtn");
-  const folderInput = document.getElementById("folderInput");
+  // Handler para o bотão de selecionar pasta
 
   // Input/Output directory path
   let selectedInputPath = null;
   let selectedOutputPath = null;
 
-  async function selectFoldersAndLoadFiles() {
-    console.log("selectFoldersAndLoadFiles called");
+  async function selectInputFolder() {
+    let api = null;
     try {
-      const api = getHostApi();
-      if (typeof api.select_input_directory !== "function") {
-        throw new Error(
-          "API Python não está disponível para seleção de pasta.",
-        );
-      }
-
+      api = getHostApi();
+    } catch (err) {
+      console.error("Falha ao obter API do host", err);
+    }
+    if (!api || typeof api.select_input_directory !== "function") {
+      showAlert("API Python não disponível. Execute via app.py.");
+      await logHostError("Tentativa de uso sem API Python disponível.");
+      return;
+    }
+    try {
       const inputPath = await api.select_input_directory();
       if (!inputPath) {
-        throw new Error("Seleção de pasta de entrada cancelada.");
-      }
-
-      const outputPath = await api.select_output_directory();
-      if (!outputPath) {
-        throw new Error("Seleção de pasta de saída cancelada.");
+        showAlert("Seleção de pasta de entrada cancelada.");
+        return;
       }
 
       const fileNames = await api.list_audio_files(inputPath);
@@ -733,32 +740,55 @@ document.addEventListener("DOMContentLoaded", async () => {
       }));
 
       selectedInputPath = inputPath;
-      selectedOutputPath = outputPath;
-
-      // Load files and show controls
       await montarListaDeFiles(inputFiles);
 
-      // Show converter controls
       const converterControls = document.getElementById("converterControls");
       if (converterControls) converterControls.style.display = "";
 
-      // Hide folder selection UI
-      const folderBtnEl = document.getElementById("folderBtn");
-      if (folderBtnEl) folderBtnEl.style.display = "none";
-      const folderInputEl = document.getElementById("folderInput");
-      if (folderInputEl) folderInputEl.style.display = "none";
+      const inputPathDisplay = document.getElementById("inputPathDisplay");
+      if (inputPathDisplay) inputPathDisplay.textContent = inputPath;
 
-      showAlert(
-        "✓ Pastas selecionadas com sucesso! Você pode começar a converter os arquivos.",
-      );
+      showAlert("✓ Pasta de entrada selecionada: " + inputPath);
     } catch (err) {
-      console.error("Erro na seleção de pastas:", err);
-      await logHostError(`Erro na seleção de pastas: ${err.message || err}`);
-      showAlert(
-        "Erro: " +
-          (err.message || err) +
-          "\n\nTente novamente e selecione ambas as pastas (entrada e saída).",
+      console.error("Erro na seleção de pasta de entrada:", err);
+      await logHostError(
+        `Erro na seleção de pasta de entrada: ${err.message || err}`,
       );
+      showAlert("Erro: " + (err.message || err));
+    }
+  }
+
+  async function selectOutputFolder() {
+    let api = null;
+    try {
+      api = getHostApi();
+    } catch (err) {
+      console.error("Falha ao obter API do host", err);
+    }
+    if (!api || typeof api.select_output_directory !== "function") {
+      showAlert("API Python não disponível. Execute via app.py.");
+      await logHostError("Tentativa de uso sem API Python disponível.");
+      return;
+    }
+    try {
+      const outputPath = await api.select_output_directory();
+      if (!outputPath) {
+        showAlert("Seleção de pasta de saída cancelada.");
+        return;
+      }
+
+      selectedOutputPath = outputPath;
+
+      const outputPathDisplay = document.getElementById("outputPathDisplay");
+      if (outputPathDisplay) outputPathDisplay.textContent = outputPath;
+
+      showAlert("✓ Pasta de saída selecionada: " + outputPath);
+    } catch (err) {
+      console.error("Erro na seleção de pasta de saída:", err);
+      await logHostError(
+        `Erro na seleção de pasta de saída: ${err.message || err}`,
+      );
+      showAlert("Erro: " + (err.message || err));
     }
   }
 
@@ -773,7 +803,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Check if output directory is selected
     if (!selectedOutputPath) {
       throw new Error(
-        "Pasta de saída não foi selecionada. Clique no botão 'Pasta' para selecionar as pastas de entrada e saída primeiro.",
+        "Pasta de saída não foi selecionada. Clique no botão 'Saída' para selecionar a pasta de saída primeiro.",
       );
     }
 
@@ -799,25 +829,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  if (folderBtn) {
-    console.log("Adicionando event listener para folderBtn");
-    folderBtn.addEventListener("click", async () => {
-      console.log("Botão Pasta clicado");
-      let api = null;
-      try {
-        api = getHostApi();
-      } catch (err) {
-        console.error("Falha ao obter API do host", err);
-      }
-      if (!api || typeof api.select_input_directory !== "function") {
-        showAlert("API Python não disponível. Execute via app.py.");
-        await logHostError("Tentativa de uso sem API Python disponível.");
-        return;
-      }
-      await selectFoldersAndLoadFiles();
-    });
+  const inputBtn = document.getElementById("inputBtn");
+  if (inputBtn) {
+    inputBtn.addEventListener("click", selectInputFolder);
   } else {
-    console.error("folderBtn não encontrado no DOM");
+    console.error("inputBtn não encontrado no DOM");
+  }
+
+  const outputBtn = document.getElementById("outputBtn");
+  if (outputBtn) {
+    outputBtn.addEventListener("click", selectOutputFolder);
+  } else {
+    console.error("outputBtn não encontrado no DOM");
   }
 
   // Batch convert button
@@ -873,6 +896,46 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // New controls: apply batch values and conversion buttons
+
+  // Conversion modal helpers
+  function showConversionModal() {
+    const modal = document.getElementById("conversionModal");
+    const title = document.getElementById("convModalTitle");
+    const progress = document.getElementById("convModalProgress");
+    const okBtn = document.getElementById("convModalOk");
+    if (!modal) return;
+    title.textContent = "Convertendo...";
+    progress.textContent = "Preparando...";
+    okBtn.hidden = true;
+    modal.hidden = false;
+    modal.focus();
+  }
+
+  function updateConversionProgress(done, total, name) {
+    const progress = document.getElementById("convModalProgress");
+    if (progress)
+      progress.textContent = `Convertendo arquivo ${done} de ${total}${name ? ": " + name : ""}...`;
+  }
+
+  function showConversionComplete(successCount, total, outputPath) {
+    const title = document.getElementById("convModalTitle");
+    const progress = document.getElementById("convModalProgress");
+    const okBtn = document.getElementById("convModalOk");
+    if (!title) return;
+    title.textContent = "Conversão concluída";
+    progress.textContent =
+      `${successCount} de ${total} arquivo(s) convertido(s) com sucesso.` +
+      (outputPath ? `\nArquivos salvos em: ${outputPath}` : "");
+    okBtn.hidden = false;
+    okBtn.focus();
+  }
+
+  function hideConversionModal(returnFocusBtn) {
+    const modal = document.getElementById("conversionModal");
+    if (modal) modal.hidden = true;
+    if (returnFocusBtn) returnFocusBtn.focus();
+  }
+
   const applyBatchBtn = document.getElementById("applyBatchValues");
   const convertUsingBatchBtn = document.getElementById("convertUsingBatch");
   const convertUsingIndividualBtn = document.getElementById(
@@ -895,12 +958,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         showAlert("Insira LUFS ou Peak válidos para aplicar a todos.");
         return;
       }
-      if (Number.isFinite(batchLufs) && (batchLufs < -70 || batchLufs > 0)) {
-        showAlert("LUFS deve estar entre -70 e 0.");
+      if (Number.isFinite(batchLufs) && (batchLufs < -100 || batchLufs > 100)) {
+        showAlert("LUFS deve estar entre -100 e 100.");
         return;
       }
-      if (Number.isFinite(batchPeak) && (batchPeak < -100 || batchPeak > 0)) {
-        showAlert("Peak deve estar entre -100 e 0.");
+      if (Number.isFinite(batchPeak) && (batchPeak < -100 || batchPeak > 100)) {
+        showAlert("Peak deve estar entre -100 e 100.");
         return;
       }
       const items = Array.from(document.querySelectorAll("#lista .item"));
@@ -967,89 +1030,105 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (convertUsingBatchBtn) {
     convertUsingBatchBtn.addEventListener("click", async () => {
-      convertUsingBatchBtn.disabled = true;
-      convertUsingBatchBtn.textContent = "⏳ Preparando...";
-      try {
-        const batchLufs = parseNumberInput(
-          document.getElementById("batchLufs").value,
-        );
-        const batchPeak = parseNumberInput(
-          document.getElementById("batchPeak").value,
-        );
-        if (!Number.isFinite(batchLufs)) {
-          showAlert("LUFS alvo inválido. Informe um número válido.");
-          return;
-        }
-        if (!Number.isFinite(batchPeak)) {
-          showAlert("Peak alvo inválido. Informe um número válido.");
-          return;
-        }
-
-        const items = Array.from(document.querySelectorAll("#lista .item"));
-        for (const item of items) {
-          try {
-            const getFile = item._getFile;
-            if (!getFile) continue;
-            const file = await getFile();
-            const blob = await window.ajustador.adjustFile(
-              file,
-              batchLufs,
-              batchPeak,
-            );
-            const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
-            await saveBlobToSaida(blobSafe, outName);
-          } catch (err) {
-            console.error("Erro no item batch", err);
-          }
-        }
-        showAlert("Conversão em lote (valor único) finalizada.");
-      } finally {
-        convertUsingBatchBtn.disabled = false;
-        convertUsingBatchBtn.textContent = convertUsingBatchLabel;
+      const batchLufs = parseNumberInput(
+        document.getElementById("batchLufs").value,
+      );
+      const batchPeak = parseNumberInput(
+        document.getElementById("batchPeak").value,
+      );
+      if (!Number.isFinite(batchLufs)) {
+        showAlert("LUFS alvo inválido. Informe um número válido.");
+        return;
       }
+      if (!Number.isFinite(batchPeak)) {
+        showAlert("Peak alvo inválido. Informe um número válido.");
+        return;
+      }
+
+      showConversionModal();
+      const items = Array.from(document.querySelectorAll("#lista .item"));
+      const total = items.length;
+      let successCount = 0;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        updateConversionProgress(i + 1, total, item._name);
+        try {
+          const getFile = item._getFile;
+          if (!getFile) continue;
+          const file = await getFile();
+          const blob = await window.ajustador.adjustFile(
+            file,
+            batchLufs,
+            batchPeak,
+          );
+          const blobSafe = await ensureMinDurationBlob(blob, 0.4);
+          const outName = `${item._name.replace(/\.[^.]+$/, "")}.mp3`;
+          await saveBlobToSaida(blobSafe, outName);
+          successCount++;
+        } catch (err) {
+          console.error("Erro no item batch", err);
+        }
+      }
+      showConversionComplete(successCount, total, selectedOutputPath);
+      document.getElementById("convModalOk").addEventListener(
+        "click",
+        () => {
+          hideConversionModal(convertUsingBatchBtn);
+        },
+        { once: true },
+      );
     });
   }
 
   if (convertUsingIndividualBtn) {
     convertUsingIndividualBtn.addEventListener("click", async () => {
-      convertUsingIndividualBtn.disabled = true;
-      convertUsingIndividualBtn.textContent = "⏳ Preparando...";
-      try {
-        const items = Array.from(document.querySelectorAll("#lista .item"));
-        for (const div of items) {
-          try {
-            const getFile = div._getFile;
-            if (!getFile) continue;
-            const rawLufs = div.querySelector(".num1").value;
-            const rawPeak = div.querySelector(".num2").value;
-            const targetLufs = parseNumberInput(rawLufs);
-            const targetPeak = parseNumberInput(rawPeak);
-            const validLufs = Number.isFinite(targetLufs);
-            const validPeak = Number.isFinite(targetPeak);
-            if (!validLufs && !validPeak) {
-              console.warn("Ignorando item com valores inválidos", div._name);
-              continue;
-            }
+      const items = Array.from(document.querySelectorAll("#lista .item"));
+      const validItems = items.filter((div) => {
+        const tl = parseNumberInput(div.querySelector(".num1").value);
+        const tp = parseNumberInput(div.querySelector(".num2").value);
+        return Number.isFinite(tl) || Number.isFinite(tp);
+      });
+      const total = validItems.length;
 
-            const file = await getFile();
-            const blob = await window.ajustador.adjustFile(
-              file,
-              validLufs ? targetLufs : -23,
-              validPeak ? targetPeak : -1,
-            );
-            const blobSafe = await ensureMinDurationBlob(blob, 0.4);
-            const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
-            await saveBlobToSaida(blobSafe, outName);
-          } catch (err) {
-            console.error("Erro no item individual", err);
-          }
+      showConversionModal();
+      let successCount = 0;
+      for (const div of items) {
+        const rawLufs = div.querySelector(".num1").value;
+        const rawPeak = div.querySelector(".num2").value;
+        const targetLufs = parseNumberInput(rawLufs);
+        const targetPeak = parseNumberInput(rawPeak);
+        const validLufs = Number.isFinite(targetLufs);
+        const validPeak = Number.isFinite(targetPeak);
+        if (!validLufs && !validPeak) {
+          console.warn("Ignorando item com valores inválidos", div._name);
+          continue;
         }
-        showAlert("Conversão em lote (valores individuais) finalizada.");
-      } finally {
-        convertUsingIndividualBtn.disabled = false;
-        convertUsingIndividualBtn.textContent = convertUsingIndividualLabel;
+        updateConversionProgress(successCount + 1, total, div._name);
+        try {
+          const getFile = div._getFile;
+          if (!getFile) continue;
+          const file = await getFile();
+          const blob = await window.ajustador.adjustFile(
+            file,
+            validLufs ? targetLufs : -23,
+            validPeak ? targetPeak : -1,
+          );
+          const blobSafe = await ensureMinDurationBlob(blob, 0.4);
+          const outName = `${div._name.replace(/\.[^.]+$/, "")}.mp3`;
+          await saveBlobToSaida(blobSafe, outName);
+          successCount++;
+        } catch (err) {
+          console.error("Erro no item individual", err);
+        }
       }
+      showConversionComplete(successCount, total, selectedOutputPath);
+      document.getElementById("convModalOk").addEventListener(
+        "click",
+        () => {
+          hideConversionModal(convertUsingIndividualBtn);
+        },
+        { once: true },
+      );
     });
   }
 

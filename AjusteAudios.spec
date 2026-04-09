@@ -16,7 +16,7 @@ a = Analysis(
         (str(root / 'entrada'), 'entrada'),
         (str(root / 'saida'), 'saida'),
     ],
-    hiddenimports=[],
+    hiddenimports=['webview'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

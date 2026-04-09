@@ -19,7 +19,7 @@ function parseNumberInput(str) {
  * @returns {boolean} - True if valid
  */
 function isValidLufs(val) {
-  return Number.isFinite(val) && val >= -70 && val <= 0;
+  return Number.isFinite(val) && val >= -100 && val <= 100;
 }
 
 /**
@@ -28,7 +28,7 @@ function isValidLufs(val) {
  * @returns {boolean} - True if valid
  */
 function isValidPeak(val) {
-  return Number.isFinite(val) && val >= -100 && val <= 0;
+  return Number.isFinite(val) && val >= -100 && val <= 100;
 }
 
 /**

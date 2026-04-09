@@ -38,12 +38,14 @@ describe("isValidLufs", () => {
     expect(isValidLufs(-70)).toBe(true);
     expect(isValidLufs(0)).toBe(true);
     expect(isValidLufs(-16)).toBe(true);
+    expect(isValidLufs(-100)).toBe(true);
+    expect(isValidLufs(100)).toBe(true);
+    expect(isValidLufs(50)).toBe(true);
   });
 
   test("should reject invalid LUFS values", () => {
-    expect(isValidLufs(-71)).toBe(false);
-    expect(isValidLufs(1)).toBe(false);
-    expect(isValidLufs(100)).toBe(false);
+    expect(isValidLufs(-101)).toBe(false);
+    expect(isValidLufs(101)).toBe(false);
     expect(isValidLufs(NaN)).toBe(false);
   });
 });
@@ -54,12 +56,13 @@ describe("isValidPeak", () => {
     expect(isValidPeak(-100)).toBe(true);
     expect(isValidPeak(0)).toBe(true);
     expect(isValidPeak(-50)).toBe(true);
+    expect(isValidPeak(100)).toBe(true);
+    expect(isValidPeak(50)).toBe(true);
   });
 
   test("should reject invalid Peak values", () => {
     expect(isValidPeak(-101)).toBe(false);
-    expect(isValidPeak(1)).toBe(false);
-    expect(isValidPeak(100)).toBe(false);
+    expect(isValidPeak(101)).toBe(false);
     expect(isValidPeak(NaN)).toBe(false);
   });
 });

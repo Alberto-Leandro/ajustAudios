@@ -5,10 +5,11 @@
   "description": "Aplicativo desktop offline para ajuste de áudio com Python + Flask.",
   "author": "AjusteAudios",
   "scripts": {
-    "start": "python app.py",
+    "start": ".\\.venv\\Scripts\\python.exe app.py",
     "test": "jest",
     "test:watch": "jest --watch",
-    "build:exe": "pyinstaller --noconfirm AjusteAudios.spec"
+    "test:python": ".\\.venv\\Scripts\\python.exe __tests__/test_python_deps.py",
+    "build:exe": "npm run test:python && .\\.venv\\Scripts\\python.exe -m PyInstaller --noconfirm AjusteAudios.spec"
   },
   "devDependencies": {
     "jest": "^29.7.0",
